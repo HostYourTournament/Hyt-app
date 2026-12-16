@@ -131,3 +131,6 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
 .mk{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid #ffffff1f;background:#ffffff08;padding:10px 12px;font-size:12px;font-weight:800;text-transform:uppercase}
 .mk span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mk span:last-child{text-align:right}.mk b{color:var(--gold);font-variant-numeric:tabular-nums}
 @media(max-width:700px){.mc{grid-template-columns:1fr 1fr;gap:10px}.mvs{grid-column:1/-1;grid-row:2;flex-direction:row}.mt{padding:20px 10px 16px}}
+
+/* no replaying of entrance animations on background refreshes */
+#app.still .card,#app.still tr,#app.still .bm,#app.still .tbody,#app.still .slot,#app.still .tabs,#app.still .logo,#app.still .tag,#app.still .upg,#app.still .ok,#app.still .bnote{animation:none}
