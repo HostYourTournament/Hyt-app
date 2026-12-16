@@ -9,7 +9,7 @@ function toast(m,bad){const e=document.createElement('div');e.className='toast'+
 function ask(msg,ok='Confirm'){return new Promise(r=>{const m=$('#modal');m.innerHTML=`<div class="ov"><div class="card"><h2>Are you sure?</h2><p>${esc(msg)}</p><div class="row"><button class="sec" data-x="0">Cancel</button><button class="dng" data-x="1">${esc(ok)}</button></div></div></div>`;m.onclick=e=>{const b=e.target.closest('[data-x]');if(b||e.target.classList.contains('ov')){m.innerHTML='';r(b&&b.dataset.x==='1')}}})}
 async function busy(b,f){b&&b.classList.add('busy');try{return await f()}finally{b&&b.classList.remove('busy')}}
 const app_still=()=>{app.classList.remove('still');clearTimeout(app_still.t);app_still.t=setTimeout(()=>app.classList.add('still'),900)};
-let S={me:null,tab:'tourn',ts:[],hosts:[],open:{},es:null,dirty:false,newOpen:false,sub:{},sel:{},msel:{},scN:{},ed:{}},poll=null;
+let S={me:null,tab:'tourn',ts:[],hosts:[],open:{},es:null,dirty:false,newOpen:false,sub:{},pe:{},sel:{},pr:{},msel:{},scN:{},ed:{}},poll=null;
 
 /* ---------------- HOME ---------------- */
 function home(){app_still();clearInterval(poll);S.es&&S.es.close();S.es=null;
@@ -62,11 +62,11 @@ const bNames=n=>{let P=2;while(P<n)P*=2;const o=[];for(;P>=2;P/=2)o.push(rName(P
 function mcard(m,r,i,id){const ready=m.a&&m.b&&m.a!=='BYE'&&m.b!=='BYE';return`<div class="bm">${['a','b'].map(k=>{const nm=m[k],win=m.w===k;return`<div class="bt ${win?'w':''} ${m.w&&!win?'l':''} ${nm==='BYE'?'by':nm==='Open slot'?'op':nm==='Registered'?'rg':''}"><span>${nm?esc(nm):'TBD'}</span>${id&&ready&&!m.w?`<input type="number" min="0" data-bs="${k}" placeholder="0">`:`<b>${m.w&&ready?m['s'+k]:''}</b>`}${id&&ready&&(!m.w||win)?`<button class="sm ${win?'sec':'gold'}" data-a="win" data-id="${id}" data-r="${r}" data-m="${i}" data-w="${win?'':k}">${win?'↺':'✓'}</button>`:''}</div>`}).join('')}</div>`}
 function bracketHtml(b,id){return`<div class="bk">${b.rounds.map((rd,r)=>`<div class="bcol"><div class="bh">${esc(rd.name)}</div><div class="bms">${rd.matches.map((m,i)=>mcard(m,r,i,id)).join('')}</div></div>`).join('')}</div>`}
 /* World Cup layout: two halves meet at the final in the centre */
-function wcHtml(b,id,prize){const R=b.rounds.length;if(R<2)return bracketHtml(b,id);
+function wcHtml(b,id,prize){const R=b.rounds.length;if(!R)return bracketHtml(b,id);
 const col=(r,sd)=>{const rd=b.rounds[r],h=rd.matches.length/2;return`<div class="bcol"><div class="bh">${esc(rd.name)}</div><div class="bms">${rd.matches.map((m,i)=>[m,i]).filter(([m,i])=>sd?i>=h:i<h).map(([m,i])=>mcard(m,r,i,id)).join('')}</div></div>`};
 const L=[],Rt=[];for(let r=0;r<R-1;r++){L.push(col(r,0));Rt.unshift(col(r,1))}
-return`<div class="bk wc${R>=4?' dense':''}">${L.join('')}<div class="bcol fin"><div class="bh">Final</div><div class="bms">${mcard(b.rounds[R-1].matches[0],R-1,0,id)}<div class="trophy">🏆${prize?`<small>PRIZE POOL</small><b>${esc(prize)}</b>`:''}</div></div></div>${Rt.join('')}</div>`}
-function skel(d){let P=2;while(P<d.slots)P*=2;const n=[];for(let s=0;s<P;s++)n.push(s<d.taken?'Registered':s<d.slots?'Open slot':'BYE');
+return`<div class="bk wc s${R}${R>=4?' dense':''}">${L.join('')}<div class="bcol fin"><div class="bh">Final</div><div class="bms">${mcard(b.rounds[R-1].matches[0],R-1,0,id)}<div class="trophy">🏆${prize?`<small>PRIZE POOL</small><b>${esc(prize)}</b>`:''}</div></div></div>${Rt.join('')}</div>`}
+function skel(d){let P=2;while(P<d.slots)P*=2;const n=[];for(let s=0;s<P;s++)n.push(s<d.taken?((d.names&&d.names[s])||'Registered'):s<d.slots?'Open slot':'BYE');
 const rounds=[{name:rName(P),matches:Array.from({length:P/2},(_,i)=>({a:n[2*i],b:n[2*i+1],sa:0,sb:0,w:null}))}];
 for(let k=P/2;k>=2;k/=2)rounds.push({name:rName(k),matches:Array.from({length:k/2},()=>({a:null,b:null,sa:0,sb:0,w:null}))});return{rounds}}
 const tOf=id=>S.ts.find(x=>String(x.id)===String(id));
@@ -74,14 +74,22 @@ const fp=n=>Math.round(n*100)/100;
 const ptsOf=(sc,pl,k)=>fp((pl>0?(sc.placement[pl-1]||0):0)+k*sc.kill);
 const ord=n=>n+(n%100>=11&&n%100<=13?'th':({1:'st',2:'nd',3:'rd'}[n%10]||'th'));
 /* values typed into editors survive background refreshes until saved */
-function applyEd(){document.querySelectorAll('[data-e]').forEach(el=>{const k=el.dataset.e;if(k in S.ed)el.value=S.ed[k]});document.querySelectorAll('.mres tr[data-tid]').forEach(recalc)}
+function applyEd(){document.querySelectorAll('[data-e]').forEach(el=>{const k=el.dataset.e;if(k in S.ed)el.value=S.ed[k]});document.querySelectorAll('[data-pp]').forEach(el=>el.dataset.prev=el.value);document.querySelectorAll('.mres tr[data-tid]').forEach(recalc)}
 function clrEd(p){Object.keys(S.ed).forEach(k=>k.startsWith(p)&&delete S.ed[k])}
 function recalc(tr){const tb=tr.closest('.mres'),t=tb&&tOf(tb.dataset.t),pt=tr.querySelector('.pt');if(!t||!pt)return;const v=tr.querySelectorAll('input');pt.textContent=ptsOf(t.scoring,+v[0].value||0,+v[1].value||0)}
 
 function regForm(t,B){const id=t.id,ea=n=>`data-e="rg:${id}:${n}"`;
 return`<form class="rgf stack" data-id="${id}"><h4 style="margin:0">${B?'Register a player':'Register a team'}</h4>${B?`<div class="row"><input name="team" ${ea('team')} maxlength="24" placeholder="Player name" autocomplete="off"><button class="sm gold">＋ Register</button></div>`:`<input name="team" ${ea('team')} maxlength="24" placeholder="Team name" autocomplete="off"><div class="g2">${[1,2,3,4].map(i=>`<input name="p${i}" ${ea('p'+i)} maxlength="24" placeholder="Player ${i}" autocomplete="off">`).join('')}</div><div class="g2"><input name="s1" ${ea('s1')} maxlength="24" placeholder="Substitute 1" autocomplete="off"><input name="s2" ${ea('s2')} maxlength="24" placeholder="Substitute 2" autocomplete="off"><input name="s3" ${ea('s3')} maxlength="24" placeholder="Substitute 3 (optional)" autocomplete="off"></div><button class="sm gold" style="width:100%">＋ Register team</button>`}${t.status==='open'?'':'<small style="color:var(--muted)">Registration is closed for players. You can still add entries as host or admin.</small>'}</form>`}
 
-function bracketPanel(t){const b=t.bracket;return`<h4>Knockout bracket · ${t.slots} players</h4><div class="acts"><button class="sm gold" data-a="draw" data-id="${t.id}" data-has="${b?1:0}">${b?'Redraw bracket':'Draw bracket'}</button>${b?`<button class="sm sec" data-a="bpub" data-id="${t.id}" data-v="${b.pub?0:1}">${b.pub?'Hide from players':'Show to players'}</button>`:''}</div>${b?`<div class="scroll">${wcHtml(b,t.id,t.prize)}</div>`:'<div class="empty">Draw the bracket once your players have registered.</div>'}`}
+function pairEdit(t){const r=S.pr[t.id]||0,tabs=`<div class="acts" style="margin-bottom:12px">${t.bracket.rounds.map((x,i)=>`<button class="sm ${i===r?'gold':'sec'}" data-a="prnd" data-id="${t.id}" data-r="${i}">${esc(x.name)}</button>`).join('')}</div>`;
+if(r){const id=t.id,rs=t.bracket.rounds,pv=rs[r-1].matches,locked=rs.slice(r).some(x=>x.matches.some(m=>m.w&&m.a!=='BYE'&&m.b!=='BYE'));
+const opts=v=>pv.map((m,j)=>`<option value="${j}" ${j===v?'selected':''}>${esc(m.w?m[m.w]:'Winner of '+rs[r-1].name+' match '+(j+1))}</option>`).join(''),
+sel=(i,s,k)=>`<select data-pp="1" data-prev="${k}" data-e="pp:${id}:${i}:${s}" ${locked?'disabled':''}>${opts(k)}</select>`;
+return`<h4>Edit pairings · ${esc(rs[r].name)}</h4>${tabs}<p style="color:var(--muted);font-size:13px;margin:0 0 12px">${locked?'This round already has results. Undo them in Live match to change the pairings.':'Pick who plays who. Choosing a player who is already placed swaps the two.'}</p>${rs[r].matches.map((m,i)=>`<div class="pairrow"><span class="pn">${i+1}</span>${sel(i,'a',2*i)}<span class="vs">VS</span>${sel(i,'b',2*i+1)}</div>`).join('')}<div class="acts" style="margin-top:14px">${locked?'':`<button class="sm gold" data-a="pesave" data-id="${id}">Save pairings</button>`}<button class="sm sec" data-a="pecancel" data-id="${id}">Cancel</button></div>`}
+const id=t.id,b=t.bracket,names=t.teams.map(x=>x.name),used=new Set(b.rounds[0].matches.flatMap(m=>[m.a,m.b])),miss=names.filter(x=>!used.has(x)),
+opts=v=>['BYE',...names].map(x=>`<option value="${esc(x)}" ${x===v?'selected':''}>${esc(x)}</option>`).join('');
+return`<h4>Edit pairings · ${esc(b.rounds[0].name)}</h4>${tabs}<p style="color:var(--muted);font-size:13px;margin:0 0 12px">Pick who plays who. Choosing a player who is already placed swaps the two. A BYE gives the other player a free pass. Saving resets the later rounds.</p>${miss.length?`<div class="bnote" style="margin-bottom:12px">Not placed yet: ${miss.map(esc).join(', ')}. Swap them into a match or replace a BYE.</div>`:''}${b.rounds[0].matches.map((m,i)=>`<div class="pairrow"><span class="pn">${i+1}</span><select data-pp="1" data-prev="${esc(m.a)}" data-e="pp:${id}:${i}:a">${opts(m.a)}</select><span class="vs">VS</span><select data-pp="1" data-prev="${esc(m.b)}" data-e="pp:${id}:${i}:b">${opts(m.b)}</select></div>`).join('')}<div class="acts" style="margin-top:14px"><button class="sm gold" data-a="pesave" data-id="${id}">Save pairings</button><button class="sm sec" data-a="pecancel" data-id="${id}">Cancel</button></div>`}
+function bracketPanel(t){const b=t.bracket;if(b&&S.pe[t.id])return pairEdit(t);return`<h4>Knockout bracket · ${t.slots} players</h4><div class="acts"><button class="sm gold" data-a="draw" data-id="${t.id}" data-has="${b?1:0}">${b?'Redraw bracket':'Draw bracket'}</button>${b?`<button class="sm sec" data-a="pedit" data-id="${t.id}">✎ Edit pairings</button><button class="sm sec" data-a="bpub" data-id="${t.id}" data-v="${b.pub?0:1}">${b.pub?'Hide from players':'Show to players'}</button>`:''}</div>${b?`<div class="scroll">${wcHtml(b,t.id,t.prize)}</div>`:'<div class="empty">Draw the bracket once your players have registered.</div>'}`}
 
 /* TDM: pick a match, enter the score, go live */
 function matchPanel(t){const id=t.id,b=t.bracket;
@@ -123,6 +131,8 @@ ${o?`<div class="tbody"><div class="acts"><button class="sm gold" data-a="live" 
 /* ---------------- LIVE DISPLAY (fullscreen broadcast) ---------------- */
 let LV=null,PD=null,LK='',PR={},LS={};
 const pad=n=>String(n).padStart(2,'0');
+/* live display only: drop rounds once every match in them is decided (the final always stays) */
+function trimB(b){let s=0;while(s<b.rounds.length-1&&b.rounds[s].matches.every(m=>m.w))s++;return{...b,rounds:b.rounds.slice(s)}}
 function liveFit(){const el=$('#live')&&$('#lin'),h=$('#live');if(!el||!h)return;el.style.transform='none';
 /* a wide bracket is shrunk to the width of its frame first, so every round is visible */
 const bk=el.querySelector('.bk'),bx=el.querySelector('.lbox');if(bk&&bx){bk.style.zoom='';const cs=getComputedStyle(bx),av=bx.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),nw=bk.scrollWidth;if(nw>av)bk.style.zoom=(av/nw).toFixed(4)}
@@ -141,8 +151,8 @@ function liveDraw(force){const t=LV&&LV();if(!t||!$('#lin'))return;const sig=JSO
 const B=t.format==='bracket',b=t.bracket,lv=t.live,empty=m=>`<div class="empty">${m}</div>`;let stage='LIVE',count='',body='',tag='● LIVE',sub=B?'KNOCKOUT BRACKET':'OFFICIAL STANDINGS';
 if(B){count=t.slots+' PLAYERS';const mm=b&&lv&&lv.r!=null&&b.rounds[lv.r]&&b.rounds[lv.r].matches[lv.m];
 if(mm&&mm.a&&mm.b){const c=matchCenter(b,lv,t);stage=c.stage;body=c.html;sub='LIVE MATCH CENTER';if(c.done)tag='■ FULL TIME'}
-else if(b){const cur=b.rounds.find(r=>r.matches.some(m=>!m.w&&m.a&&m.b&&m.a!=='BYE'&&m.b!=='BYE')),f=b.rounds[b.rounds.length-1].matches[0];stage=f.w?'CHAMPION · '+(f.w==='a'?f.a:f.b):(cur?cur.name:'KNOCKOUT');body=wcHtml(b,null,t.prize)}
-else{stage='REGISTRATION OPEN';body=wcHtml(skel({slots:t.slots,taken:t.taken??(t.teams?t.teams.length:0)}),null,t.prize)}}
+else if(b){const cur=b.rounds.find(r=>r.matches.some(m=>!m.w&&m.a&&m.b&&m.a!=='BYE'&&m.b!=='BYE')),f=b.rounds[b.rounds.length-1].matches[0];stage=f.w?'CHAMPION · '+(f.w==='a'?f.a:f.b):(cur?cur.name:'KNOCKOUT');body=wcHtml(trimB(b),null,t.prize)}
+else{stage='REGISTRATION OPEN';body=wcHtml(skel({slots:t.slots,taken:t.taken??(t.teams?t.teams.length:0),names:t.slotTeams||(t.teams||[]).map(x=>x.name)}),null,t.prize)}}
 else{const R=t.rank||{overall:[],matches:[]},vw=(lv&&lv.view)||'overall',head=h=>`<thead><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr></thead>`;
 if(vw==='slots'){const nm=t.slotTeams||(t.teams||[]).map(x=>x.name);stage='TEAM SLOTS';count=nm.length+' / '+t.slots+' TEAMS';sub='TEAM SLOTS';body=nm.length?`<div class="lslots">${nm.map((n,i)=>`<div class="ls"><b>${pad(i+1)}</b><span>${esc(n)}</span></div>`).join('')}</div>`:empty('No teams registered yet.')}
 else if(vw==='match'&&R.matches.length){const m=R.matches.find(x=>x.id===(lv&&lv.match))||R.matches[R.matches.length-1];stage=(m.label+(m.day?' · DAY '+m.day:'')+(m.map?' · '+m.map:'')).toUpperCase();count=m.rows.length+' TEAMS';sub='MATCH RESULTS';
@@ -166,6 +176,14 @@ const sget=(id,d)=>{const g=k=>document.querySelector(`[data-e="ms:${id}:${d.r}-
 const sapi=(id,d,sa,sb)=>api('/manage/tournaments/'+id+'/bracket/score','POST',{r:+d.r,m:+d.m,sa,sb}).then(()=>clrEd('ms:'+id+':'+d.r+'-'+d.m));
 app.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;const d=b.dataset,id=d.id;
 const M={
+pedit:()=>{S.pe[id]=true;S.pr[id]=0;draw()},
+prnd:()=>{S.pr[id]=+d.r;clrEd('pp:'+id+':');draw()},
+pecancel:()=>{S.pe[id]=false;clrEd('pp:'+id+':');draw()},
+pesave:async()=>{const T=tOf(id),sel=[...document.querySelectorAll(`[data-e^="pp:${id}:"]`)].map(x=>x.value),pairs=[];const r=S.pr[id]||0;if(r){run(b,()=>api('/manage/tournaments/'+id+'/bracket/pairings','POST',{r,order:sel.map(Number)}).then(()=>{S.pe[id]=false;clrEd('pp:'+id+':')}),'Pairings saved');return}
+for(let i=0;i<sel.length;i+=2)pairs.push([sel[i],sel[i+1]]);
+const real=sel.filter(x=>x!=='BYE');if(new Set(real).size!==real.length)return toast('A player is placed twice',1);
+const played=T.bracket.rounds.some(rd=>rd.matches.some(m=>m.w&&m.a!=='BYE'&&m.b!=='BYE'));if(played&&!await ask('Changing pairings resets all match results.','Save pairings'))return;
+run(b,()=>api('/manage/tournaments/'+id+'/bracket/pairings','POST',{pairs}).then(()=>{S.pe[id]=false;clrEd('pp:'+id+':')}),'Pairings saved')},
 sub:()=>{S.sub[id]=d.k;draw()},
 scadd:()=>{const T=tOf(id);S.scN[id]=Math.min(30,(S.scN[id]??T.scoring.placement.length)+1);draw()},
 scdel:()=>{const T=tOf(id);S.scN[id]=Math.max(1,(S.scN[id]??T.scoring.placement.length)-1);draw()},
@@ -216,4 +234,5 @@ try{S.me=await api('/me');S.tab=S.me.role==='admin'?'hosts':'tourn';dash()}catch
 
 /* keep typed values, live-update match points, handle the match pickers */
 app.addEventListener('input',e=>{const el=e.target,k=el.dataset&&el.dataset.e;if(k)S.ed[k]=el.value;const tr=el.closest&&el.closest('.mres tr[data-tid]');if(tr)recalc(tr)});
-app.addEventListener('change',e=>{const el=e.target,a=el.dataset&&el.dataset.a;if(a==='msel'){S.msel[el.dataset.id]=el.value;draw()}else if(a==='ssel'){S.sel[el.dataset.id]=el.value;draw()}});
+app.addEventListener('change',e=>{const el=e.target,a=el.dataset&&el.dataset.a;if(a==='msel'){S.msel[el.dataset.id]=el.value;draw()}else if(a==='ssel'){S.sel[el.dataset.id]=el.value;draw()}
+else if(el.dataset&&el.dataset.pp){const old=el.dataset.prev,nv=el.value;if(nv!=='BYE'){const o=[...document.querySelectorAll('[data-pp]')].find(x=>x!==el&&x.value===nv);if(o){o.value=old;o.dataset.prev=old;S.ed[o.dataset.e]=old}}el.dataset.prev=nv;S.ed[el.dataset.e]=nv}});
