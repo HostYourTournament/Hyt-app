@@ -5,7 +5,7 @@ const SECRET=process.env.JWT_SECRET||crypto.randomBytes(32).toString('hex');
 const ADMIN_USER=process.env.ADMIN_USER||'supreme.gg',ADMIN_PASS=process.env.ADMIN_PASS||'123456';
 const PROD=process.env.NODE_ENV==='production',DAY=864e5;
 const app=express();app.set('trust proxy',1);app.disable('x-powered-by');
-app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'"],imgSrc:["'self'","data:"],connectSrc:["'self'"],frameAncestors:["'none'"],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"]}}}));
+app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'"],styleSrcAttr:["'unsafe-inline'"],imgSrc:["'self'","data:"],connectSrc:["'self'"],frameAncestors:["'none'"],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"]}}}));
 app.use(express.json({limit:'20kb'}));app.use(cp());
 app.use('/api',rl({windowMs:60000,limit:150,standardHeaders:true,legacyHeaders:false}));
 app.use('/api',(q,s,n)=>{if(q.method!=='GET'&&q.get('x-hyt')!=='1')return s.status(403).json({error:'Blocked'});n()});
@@ -23,7 +23,15 @@ const mkCode=()=>Array.from({length:8},()=>ALPHA[crypto.randomInt(ALPHA.length)]
 `CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT UNIQUE NOT NULL COLLATE NOCASE,pass TEXT NOT NULL,expires_at INTEGER NOT NULL,suspended INTEGER DEFAULT 0,created_at INTEGER NOT NULL)`,
 `CREATE TABLE IF NOT EXISTS tournaments(id INTEGER PRIMARY KEY AUTOINCREMENT,code TEXT UNIQUE NOT NULL,host_id INTEGER NOT NULL DEFAULT 0,name TEXT NOT NULL,game TEXT,slots INTEGER NOT NULL,starts_at INTEGER,prize TEXT,info TEXT,status TEXT DEFAULT 'open',suspended INTEGER DEFAULT 0,results TEXT DEFAULT '[]',created_at INTEGER NOT NULL)`,
 `CREATE TABLE IF NOT EXISTS teams(id INTEGER PRIMARY KEY AUTOINCREMENT,tournament_id INTEGER NOT NULL,name TEXT NOT NULL,players TEXT NOT NULL,subs TEXT NOT NULL,created_at INTEGER NOT NULL)`,
-`CREATE INDEX IF NOT EXISTS ix_teams_t ON teams(tournament_id)`],'write')})().catch(e=>{console.error('DB init failed',e);process.exit(1)});
+`CREATE INDEX IF NOT EXISTS ix_teams_t ON teams(tournament_id)`],'write');for(const c of ["format TEXT DEFAULT 'standard'",'bracket TEXT'])try{await db.execute('ALTER TABLE tournaments ADD COLUMN '+c)}catch{}})().catch(e=>{console.error('DB init failed',e);process.exit(1)});
+
+/* ---------- knockout bracket (TDM tournaments) ---------- */
+const rName=n=>n===2?'Final':n===4?'Semi-finals':n===8?'Quarter-finals':'Round of '+n;
+function settle(b){b.rounds.forEach((rd,r)=>rd.matches.forEach((m,i)=>{if(m.w||!m.a||!m.b||(m.a!=='BYE'&&m.b!=='BYE'))return;m.w=m.a==='BYE'?'b':'a';const nx=b.rounds[r+1];if(nx)nx.matches[i>>1][i%2?'b':'a']=m.w==='a'?m.a:m.b}))}
+function buildBracket(names,slots){let P=2;while(P<slots)P*=2;const t=names.slice(0,P);for(let i=t.length-1;i>0;i--){const j=crypto.randomInt(i+1);[t[i],t[j]]=[t[j],t[i]]}
+const h=P/2,rounds=[{name:rName(P),matches:Array.from({length:h},(_,i)=>({a:t[i]??'BYE',b:t[h+i]??'BYE',sa:0,sb:0,w:null}))}];
+for(let n=h;n>=2;n/=2)rounds.push({name:rName(n),matches:Array.from({length:n/2},()=>({a:null,b:null,sa:0,sb:0,w:null}))});
+const b={size:P,pub:false,rounds};settle(b);return b}
 
 /* ---------- auth ---------- */
 const cookieOpts={httpOnly:true,sameSite:'strict',secure:PROD,maxAge:12*3600e3,path:'/'};
@@ -58,12 +66,13 @@ const [t]=await Q('SELECT * FROM tournaments WHERE code=? AND suspended=0',[c]);
 const [{n}]=await Q('SELECT COUNT(*) n FROM teams WHERE tournament_id=?',[t.id]);
 const host=t.host_id?(await Q('SELECT expires_at,suspended FROM users WHERE id=?',[t.host_id]))[0]:{};
 if(t.host_id&&(!host||host.suspended||host.expires_at<Date.now()))return s.status(404).json({error:'This tournament is unavailable'});
-s.json({name:t.name,game:t.game,starts_at:t.starts_at,prize:t.prize,info:t.info,slots:t.slots,taken:n,open:t.status==='open'&&n<t.slots,results:JSON.parse(t.results||'[]')})}));
+s.json({name:t.name,game:t.game,starts_at:t.starts_at,prize:t.prize,info:t.info,slots:t.slots,taken:n,open:t.status==='open'&&n<t.slots,results:JSON.parse(t.results||'[]'),format:t.format||'standard',status:t.status,bracket:(()=>{const b=t.bracket&&JSON.parse(t.bracket);return b&&b.pub?b:null})()})}));
 app.post('/api/t/:code/register',rl({windowMs:60e3,limit:10,message:{error:'Slow down and try again'}}),A(async(q,s)=>{const c=q.params.code.toUpperCase();
 const [t]=CODE.test(c)?await Q('SELECT * FROM tournaments WHERE code=? AND suspended=0',[c]):[];if(!t)return s.status(404).json({error:'Invalid tournament code'});
 if(t.status!=='open')return s.status(409).json({error:'Registration is closed'});
 const name=clean(q.body.team,24),pl=(Array.isArray(q.body.players)?q.body.players:[]).map(x=>clean(x,24)),sb=(Array.isArray(q.body.subs)?q.body.subs:[]).map(x=>clean(x,24)).filter(Boolean);
 if(!name||pl.length!==4||pl.some(x=>!x))return s.status(400).json({error:'Enter a team name and all 4 players'});
+if(name.toLowerCase()==='bye')return s.status(400).json({error:'Choose a different team name'});
 if(sb.length<2||sb.length>3)return s.status(400).json({error:'Add 2 or 3 substitutes'});
 if(new Set([...pl,...sb].map(x=>x.toLowerCase())).size!==pl.length+sb.length)return s.status(400).json({error:'Each player name must be unique'});
 const r=await db.execute({sql:`INSERT INTO teams(tournament_id,name,players,subs,created_at) SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM teams WHERE tournament_id=?)<? AND NOT EXISTS(SELECT 1 FROM teams WHERE tournament_id=? AND lower(name)=lower(?))`,args:[t.id,name,JSON.stringify(pl),JSON.stringify(sb),Date.now(),t.id,t.slots,t.id,name]});
@@ -75,11 +84,11 @@ const getT=async(q,s)=>{const [t]=await Q('SELECT * FROM tournaments WHERE id=?'
 app.get('/api/manage/tournaments',auth,A(async(q,s)=>{const a=q.u.role==='admin';
 const ts=await Q(`SELECT t.*,u.username owner FROM tournaments t LEFT JOIN users u ON u.id=t.host_id ${a?'':'WHERE t.host_id=?'} ORDER BY t.id DESC`,a?[]:[q.u.id]);
 const teams=await Q('SELECT * FROM teams ORDER BY created_at');
-s.json(ts.map(t=>({...t,owner:t.host_id?t.owner:'Admin',results:JSON.parse(t.results||'[]'),teams:teams.filter(x=>x.tournament_id===t.id).map(x=>({id:x.id,name:x.name,players:JSON.parse(x.players),subs:JSON.parse(x.subs),created_at:x.created_at}))})))}));
-app.post('/api/manage/tournaments',auth,A(async(q,s)=>{const b=q.body,name=clean(b.name,60),slots=int(b.slots,2,200);
+s.json(ts.map(t=>({...t,owner:t.host_id?t.owner:'Admin',results:JSON.parse(t.results||'[]'),format:t.format||'standard',bracket:t.bracket?JSON.parse(t.bracket):null,teams:teams.filter(x=>x.tournament_id===t.id).map(x=>({id:x.id,name:x.name,players:JSON.parse(x.players),subs:JSON.parse(x.subs),created_at:x.created_at}))})))}));
+app.post('/api/manage/tournaments',auth,A(async(q,s)=>{const b=q.body,name=clean(b.name,60),fmt=/^tdm/i.test(name)?'bracket':'standard',slots=int(b.slots,2,fmt==='bracket'?64:200);
 if(!name||!slots)return s.status(400).json({error:'Enter a name and slots (2-200)'});
 const hid=q.u.role==='admin'?0:q.u.id;
-for(let i=0;i<8;i++){try{await Q('INSERT INTO tournaments(code,host_id,name,game,slots,starts_at,prize,info,created_at) VALUES(?,?,?,?,?,?,?,?,?)',[mkCode(),hid,name,clean(b.game,40),slots,Number(b.starts_at)||null,clean(b.prize,60),clean(b.info,800),Date.now()]);ping();return s.json({ok:1})}catch(e){if(!/UNIQUE/i.test(String(e)))throw e}}
+for(let i=0;i<8;i++){try{await Q('INSERT INTO tournaments(code,host_id,name,game,slots,starts_at,prize,info,created_at,format) VALUES(?,?,?,?,?,?,?,?,?,?)',[mkCode(),hid,name,clean(b.game,40),slots,Number(b.starts_at)||null,clean(b.prize,60),clean(b.info,800),Date.now(),fmt]);ping();return s.json({ok:1})}catch(e){if(!/UNIQUE/i.test(String(e)))throw e}}
 s.status(500).json({error:'Could not generate code'})}));
 app.patch('/api/manage/tournaments/:id',auth,A(async(q,s)=>{const t=await getT(q,s);if(!t)return;const b=q.body;
 if(b.status==='open'||b.status==='closed')await Q('UPDATE tournaments SET status=? WHERE id=?',[b.status,t.id]);
@@ -90,6 +99,19 @@ app.delete('/api/manage/tournaments/:id',auth,A(async(q,s)=>{const t=await getT(
 app.delete('/api/manage/teams/:id',auth,A(async(q,s)=>{const [m]=await Q('SELECT t.* FROM teams x JOIN tournaments t ON t.id=x.tournament_id WHERE x.id=?',[int(q.params.id,1,1e9)]);
 if(!m||(q.u.role!=='admin'&&m.host_id!==q.u.id))return s.status(404).json({error:'Not found'});await Q('DELETE FROM teams WHERE id=?',[int(q.params.id,1,1e9)]);ping();s.json({ok:1})}));
 
+const getB=async(q,s)=>{const t=await getT(q,s);if(!t)return null;if(t.format!=='bracket'){s.status(400).json({error:'Not a bracket tournament'});return null}return t};
+app.post('/api/manage/tournaments/:id/bracket',auth,A(async(q,s)=>{const t=await getB(q,s);if(!t)return;
+if(q.body.action==='pub'){const b=t.bracket&&JSON.parse(t.bracket);if(!b)return s.status(400).json({error:'Draw the bracket first'});b.pub=!!q.body.pub;await Q('UPDATE tournaments SET bracket=? WHERE id=?',[JSON.stringify(b),t.id]);ping();return s.json({ok:1})}
+const names=(await Q('SELECT name FROM teams WHERE tournament_id=? ORDER BY created_at',[t.id])).map(x=>x.name);
+if(names.length<2)return s.status(400).json({error:'At least 2 teams must register before the draw'});
+await Q("UPDATE tournaments SET bracket=?,status='closed' WHERE id=?",[JSON.stringify(buildBracket(names,t.slots)),t.id]);ping();s.json({ok:1})}));
+app.post('/api/manage/tournaments/:id/bracket/match',auth,A(async(q,s)=>{const t=await getB(q,s);if(!t)return;if(!t.bracket)return s.status(400).json({error:'Draw the bracket first'});
+const b=JSON.parse(t.bracket),r=int(q.body.r,0,20),i=int(q.body.m,0,64),m=b.rounds[r]&&b.rounds[r].matches[i],w=q.body.winner;
+if(!m||!m.a||!m.b||m.a==='BYE'||m.b==='BYE'||!['a','b',null].includes(w))return s.status(400).json({error:'Match not ready'});
+const nx=b.rounds[r+1]&&b.rounds[r+1].matches[i>>1];if(nx&&nx.w)return s.status(400).json({error:'Undo the next round first'});
+if(w){m.sa=int(q.body.sa,0,999)||0;m.sb=int(q.body.sb,0,999)||0}m.w=w;
+if(nx)nx[i%2?'b':'a']=w?(w==='a'?m.a:m.b):null;
+await Q('UPDATE tournaments SET bracket=? WHERE id=?',[JSON.stringify(b),t.id]);ping();s.json({ok:1})}));
 app.get('/api/admin/hosts',auth,adminOnly,A(async(q,s)=>s.json(await Q('SELECT u.id,u.username,u.expires_at,u.suspended,u.created_at,(SELECT COUNT(*) FROM tournaments WHERE host_id=u.id) tournaments FROM users u ORDER BY u.id DESC'))));
 app.post('/api/admin/hosts',auth,adminOnly,A(async(q,s)=>{const un=clean(q.body.username,30),pw=typeof q.body.password==='string'?q.body.password:'',days=int(q.body.days,1,3650);
 if(!/^[\w.-]{3,30}$/.test(un)||pw.length<6||pw.length>100||!days)return s.status(400).json({error:'Username 3-30 chars, password 6+ chars, valid days 1-3650'});
