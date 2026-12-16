@@ -65,7 +65,7 @@ function bracketHtml(b,id){return`<div class="bk">${b.rounds.map((rd,r)=>`<div c
 function wcHtml(b,id,prize){const R=b.rounds.length;if(R<2)return bracketHtml(b,id);
 const col=(r,sd)=>{const rd=b.rounds[r],h=rd.matches.length/2;return`<div class="bcol"><div class="bh">${esc(rd.name)}</div><div class="bms">${rd.matches.map((m,i)=>[m,i]).filter(([m,i])=>sd?i>=h:i<h).map(([m,i])=>mcard(m,r,i,id)).join('')}</div></div>`};
 const L=[],Rt=[];for(let r=0;r<R-1;r++){L.push(col(r,0));Rt.unshift(col(r,1))}
-return`<div class="bk wc">${L.join('')}<div class="bcol fin"><div class="bh">Final</div><div class="bms">${mcard(b.rounds[R-1].matches[0],R-1,0,id)}<div class="trophy">🏆${prize?`<small>PRIZE POOL</small><b>${esc(prize)}</b>`:''}</div></div></div>${Rt.join('')}</div>`}
+return`<div class="bk wc${R>=4?' dense':''}">${L.join('')}<div class="bcol fin"><div class="bh">Final</div><div class="bms">${mcard(b.rounds[R-1].matches[0],R-1,0,id)}<div class="trophy">🏆${prize?`<small>PRIZE POOL</small><b>${esc(prize)}</b>`:''}</div></div></div>${Rt.join('')}</div>`}
 function skel(d){let P=2;while(P<d.slots)P*=2;const n=[];for(let s=0;s<P;s++)n.push(s<d.taken?'Registered':s<d.slots?'Open slot':'BYE');
 const rounds=[{name:rName(P),matches:Array.from({length:P/2},(_,i)=>({a:n[2*i],b:n[2*i+1],sa:0,sb:0,w:null}))}];
 for(let k=P/2;k>=2;k/=2)rounds.push({name:rName(k),matches:Array.from({length:k/2},()=>({a:null,b:null,sa:0,sb:0,w:null}))});return{rounds}}
@@ -123,7 +123,10 @@ ${o?`<div class="tbody"><div class="acts"><button class="sm gold" data-a="live" 
 /* ---------------- LIVE DISPLAY (fullscreen broadcast) ---------------- */
 let LV=null,PD=null,LK='',PR={},LS={};
 const pad=n=>String(n).padStart(2,'0');
-function liveFit(){const el=$('#lin'),h=$('#live');if(!el||!h)return;el.style.transform='none';const w=h.clientWidth,H=h.clientHeight,cw=el.scrollWidth,ch=el.scrollHeight,k=Math.min(1,w/Math.max(cw,1),H/Math.max(ch,1));el.style.transform=`translate(${Math.max(0,(w-cw*k)/2)}px,${Math.max(0,(H-ch*k)/2)}px) scale(${k})`}
+function liveFit(){const el=$('#live')&&$('#lin'),h=$('#live');if(!el||!h)return;el.style.transform='none';
+/* a wide bracket is shrunk to the width of its frame first, so every round is visible */
+const bk=el.querySelector('.bk'),bx=el.querySelector('.lbox');if(bk&&bx){bk.style.zoom='';const cs=getComputedStyle(bx),av=bx.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),nw=bk.scrollWidth;if(nw>av)bk.style.zoom=(av/nw).toFixed(4)}
+const w=h.clientWidth,H=h.clientHeight,cw=el.scrollWidth,ch=el.scrollHeight,k=Math.min(1,w/Math.max(cw,1),H/Math.max(ch,1));el.style.transform=`translate(${Math.max(0,(w-cw*k)/2)}px,${Math.max(0,(H-ch*k)/2)}px) scale(${k})`}
 function liveOpen(get,pub){LV=get;LK='';PR={};LS={};let el=$('#live');if(!el){el=document.createElement('div');el.id='live';document.body.append(el)}
 el.className='lv';el.innerHTML=`${pub?'':'<button class="lx" data-a="lclose" title="Exit display">×</button>'}<button class="lx lf" data-a="lfs" title="Fullscreen">⛶</button><div class="lin" id="lin"></div>`;
 el.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;if(b.dataset.a==='lclose'){el.remove();LV=null}else if(!document.fullscreenElement)el.requestFullscreen&&el.requestFullscreen();else document.exitFullscreen&&document.exitFullscreen()};liveDraw(true)}
