@@ -71,9 +71,10 @@ app.post('/api/t/:code/register',rl({windowMs:60e3,limit:10,message:{error:'Slow
 const [t]=CODE.test(c)?await Q('SELECT * FROM tournaments WHERE code=? AND suspended=0',[c]):[];if(!t)return s.status(404).json({error:'Invalid tournament code'});
 if(t.status!=='open')return s.status(409).json({error:'Registration is closed'});
 const name=clean(q.body.team,24),pl=(Array.isArray(q.body.players)?q.body.players:[]).map(x=>clean(x,24)),sb=(Array.isArray(q.body.subs)?q.body.subs:[]).map(x=>clean(x,24)).filter(Boolean);
-if(!name||pl.length!==4||pl.some(x=>!x))return s.status(400).json({error:'Enter a team name and all 4 players'});
+const solo=t.format==='bracket';if(solo){pl.length=0;pl.push(name);sb.length=0}
+if(!name||(!solo&&(pl.length!==4||pl.some(x=>!x))))return s.status(400).json({error:solo?'Enter your player name':'Enter a team name and all 4 players'});
 if(name.toLowerCase()==='bye')return s.status(400).json({error:'Choose a different team name'});
-if(sb.length<2||sb.length>3)return s.status(400).json({error:'Add 2 or 3 substitutes'});
+if(!solo&&(sb.length<2||sb.length>3))return s.status(400).json({error:'Add 2 or 3 substitutes'});
 if(new Set([...pl,...sb].map(x=>x.toLowerCase())).size!==pl.length+sb.length)return s.status(400).json({error:'Each player name must be unique'});
 const r=await db.execute({sql:`INSERT INTO teams(tournament_id,name,players,subs,created_at) SELECT ?,?,?,?,? WHERE (SELECT COUNT(*) FROM teams WHERE tournament_id=?)<? AND NOT EXISTS(SELECT 1 FROM teams WHERE tournament_id=? AND lower(name)=lower(?))`,args:[t.id,name,JSON.stringify(pl),JSON.stringify(sb),Date.now(),t.id,t.slots,t.id,name]});
 if(!r.rowsAffected){const [{n}]=await Q('SELECT COUNT(*) n FROM teams WHERE tournament_id=?',[t.id]);return s.status(409).json({error:n>=t.slots?'Sorry, all slots are taken':'That team name is already registered'})}
