@@ -137,3 +137,8 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
 
 /* big brackets (16/32/64 players): tighter columns so they stay readable when scaled to fit */
 .lv .wc.dense{gap:8px}.lv .wc.dense .bcol{min-width:150px}.lv .wc.dense .bcol.fin{min-width:200px}.lv .wc.dense .bt{font-size:12px;padding:7px 8px}.lv .wc.dense .bms{gap:8px}
+
+/* live display: cards grow as finished rounds drop off (s3 = quarter-finals on, s2 = semi-finals on, s1 = final) */
+.lv .wc.s3 .bcol{min-width:230px}.lv .wc.s3 .bcol.fin{min-width:290px}.lv .wc.s3 .bt{font-size:17px;padding:13px 14px}
+.lv .wc.s2 .bcol{min-width:290px}.lv .wc.s2 .bcol.fin{min-width:350px}.lv .wc.s2 .bt{font-size:21px;padding:17px 18px}.lv .wc.s2 .bh{font-size:14px}
+.lv .wc.s1 .bcol.fin{min-width:520px}.lv .wc.s1 .bt{font-size:28px;padding:24px 26px}.lv .wc.s1 .bh{font-size:16px;text-align:center}
