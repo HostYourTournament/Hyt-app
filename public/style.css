@@ -134,3 +134,6 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
 
 /* no replaying of entrance animations on background refreshes */
 #app.still .card,#app.still tr,#app.still .bm,#app.still .tbody,#app.still .slot,#app.still .tabs,#app.still .logo,#app.still .tag,#app.still .upg,#app.still .ok,#app.still .bnote{animation:none}
+
+/* big brackets (16/32/64 players): tighter columns so they stay readable when scaled to fit */
+.lv .wc.dense{gap:8px}.lv .wc.dense .bcol{min-width:150px}.lv .wc.dense .bcol.fin{min-width:200px}.lv .wc.dense .bt{font-size:12px;padding:7px 8px}.lv .wc.dense .bms{gap:8px}
