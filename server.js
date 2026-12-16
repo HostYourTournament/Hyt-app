@@ -83,7 +83,7 @@ const host=t.host_id?(await Q('SELECT expires_at,suspended FROM users WHERE id=?
 if(t.host_id&&(!host||host.suspended||host.expires_at<Date.now()))return s.status(404).json({error:'This tournament is unavailable'});
 const B=t.format==='bracket',live=pj(t.live,null),bk=pj(t.bracket,null);
 s.json({name:t.name,game:t.game,starts_at:t.starts_at,prize:t.prize,info:t.info,slots:t.slots,taken:n,open:t.status==='open'&&n<t.slots,results:pj(t.results,[]),format:t.format||'standard',status:t.status,
-bracket:bk&&(bk.pub||live)?bk:null,live,scoring:B?null:scOf(t),rank:B?null:rankOf(t,tm),slotTeams:!B&&live&&live.view==='slots'?tm.map(x=>x.name):null})}));
+bracket:bk&&(bk.pub||live)?bk:null,live,scoring:B?null:scOf(t),rank:B?null:rankOf(t,tm),slotTeams:(B?!bk:live&&live.view==='slots')?tm.map(x=>x.name):null})}));
 /* shared by public registration and host/admin registration. returns null or [status,message] */
 async function register(t,b){const name=clean(b.team,24),pl=(Array.isArray(b.players)?b.players:[]).map(x=>clean(x,24)),sb=(Array.isArray(b.subs)?b.subs:[]).map(x=>clean(x,24)).filter(Boolean);
 const solo=t.format==='bracket';if(solo){pl.length=0;pl.push(name);sb.length=0}
@@ -172,6 +172,24 @@ const nx=b.rounds[r+1]&&b.rounds[r+1].matches[i>>1];if(nx&&nx.w)return s.status(
 if(w){m.sa=int(q.body.sa,0,999)||0;m.sb=int(q.body.sb,0,999)||0}m.w=w;
 if(nx)nx[i%2?'b':'a']=w?(w==='a'?m.a:m.b):null;
 await Q('UPDATE tournaments SET bracket=? WHERE id=?',[JSON.stringify(b),t.id]);ping();s.json({ok:1})}));
+/* later rounds: order[k] = which previous-round match feeds slot k. Whole branches move, so winners still advance correctly */
+function reorder(b,r,order){let o=order;for(let p=r-1;p>=0;p--){const old=b.rounds[p].matches;b.rounds[p].matches=o.map(j=>old[j]);o=o.flatMap(j=>[2*j,2*j+1])}
+for(let x=r;x<b.rounds.length;x++)b.rounds[x].matches=b.rounds[x].matches.map((m,i)=>{const pv=b.rounds[x-1].matches,side=k=>x===r&&pv[k].w?pv[k][pv[k].w]:null;return{a:side(2*i),b:side(2*i+1),sa:0,sb:0,w:null}});
+settle(b);return b}
+/* host/admin chooses who plays who in round 1 (pairs = [[a,b],...]); later rounds reset */
+app.post('/api/manage/tournaments/:id/bracket/pairings',auth,A(async(q,s)=>{const t=await getB(q,s);if(!t)return;if(!t.bracket)return s.status(400).json({error:'Draw the bracket first'});
+const old=JSON.parse(t.bracket),n=old.rounds[0].matches.length,pr=q.body.pairs,r=int(q.body.r??0,0,20);
+if(r){const rd=old.rounds[r],o=q.body.order;if(!rd)return s.status(400).json({error:'Invalid round'});
+if(old.rounds.slice(r).some(x=>x.matches.some(m=>m.w&&m.a!=='BYE'&&m.b!=='BYE')))return s.status(400).json({error:'Undo the results from this round onwards first'});
+if(!Array.isArray(o)||o.length!==rd.matches.length*2||o.some(j=>!Number.isInteger(j)||j<0||j>=o.length)||new Set(o).size!==o.length)return s.status(400).json({error:'Each player can only appear once'});
+await Q('UPDATE tournaments SET bracket=?,live=NULL WHERE id=?',[JSON.stringify(reorder(old,r,o)),t.id]);ping();return s.json({ok:1})}
+if(!Array.isArray(pr)||pr.length!==n||pr.some(p=>!Array.isArray(p)||p.length!==2))return s.status(400).json({error:'Invalid pairings'});
+const names=(await Q('SELECT name FROM teams WHERE tournament_id=? ORDER BY created_at',[t.id])).map(x=>x.name),flat=pr.flat().map(x=>clean(x,24)),real=flat.filter(x=>x!=='BYE');
+if(real.some(x=>!names.includes(x)))return s.status(400).json({error:'Unknown player in pairings'});
+if(new Set(real).size!==real.length)return s.status(400).json({error:'Each player can only appear once'});
+if(real.length!==names.length)return s.status(400).json({error:'Every registered player must be placed'});
+const rounds=old.rounds.map((rd,r)=>({name:rd.name,matches:rd.matches.map((m,i)=>r?{a:null,b:null,sa:0,sb:0,w:null}:{a:flat[2*i],b:flat[2*i+1],sa:0,sb:0,w:null})})),b={size:old.size,pub:old.pub,rounds};settle(b);
+await Q('UPDATE tournaments SET bracket=?,live=NULL WHERE id=?',[JSON.stringify(b),t.id]);ping();s.json({ok:1})}));
 app.get('/api/admin/hosts',auth,adminOnly,A(async(q,s)=>s.json(await Q('SELECT u.id,u.username,u.expires_at,u.suspended,u.created_at,(SELECT COUNT(*) FROM tournaments WHERE host_id=u.id) tournaments FROM users u ORDER BY u.id DESC'))));
 app.post('/api/admin/hosts',auth,adminOnly,A(async(q,s)=>{const un=clean(q.body.username,30),pw=typeof q.body.password==='string'?q.body.password:'',days=int(q.body.days,1,3650);
 if(!/^[\w.-]{3,30}$/.test(un)||pw.length<6||pw.length>100||!days)return s.status(400).json({error:'Username 3-30 chars, password 6+ chars, valid days 1-3650'});
