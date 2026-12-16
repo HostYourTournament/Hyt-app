@@ -8,10 +8,11 @@ async function api(p,m='GET',b){const r=await fetch('/api'+p,{method:m,headers:{
 function toast(m,bad){const e=document.createElement('div');e.className='toast'+(bad?' bad':'');e.textContent=m;$('#toasts').append(e);setTimeout(()=>{e.style.transition='opacity .3s';e.style.opacity=0;setTimeout(()=>e.remove(),300)},2800)}
 function ask(msg,ok='Confirm'){return new Promise(r=>{const m=$('#modal');m.innerHTML=`<div class="ov"><div class="card"><h2>Are you sure?</h2><p>${esc(msg)}</p><div class="row"><button class="sec" data-x="0">Cancel</button><button class="dng" data-x="1">${esc(ok)}</button></div></div></div>`;m.onclick=e=>{const b=e.target.closest('[data-x]');if(b||e.target.classList.contains('ov')){m.innerHTML='';r(b&&b.dataset.x==='1')}}})}
 async function busy(b,f){b&&b.classList.add('busy');try{return await f()}finally{b&&b.classList.remove('busy')}}
+const app_still=()=>{app.classList.remove('still');clearTimeout(app_still.t);app_still.t=setTimeout(()=>app.classList.add('still'),900)};
 let S={me:null,tab:'tourn',ts:[],hosts:[],open:{},es:null,dirty:false,newOpen:false,sub:{},sel:{},msel:{},scN:{},ed:{}},poll=null;
 
 /* ---------------- HOME ---------------- */
-function home(){clearInterval(poll);S.es&&S.es.close();S.es=null;
+function home(){app_still();clearInterval(poll);S.es&&S.es.close();S.es=null;
 app.innerHTML=`<div class="wrap"><div class="logo">HOST<span>YOUR</span>TOURNAMENT</div><div class="tag">Join a tournament or run your own.</div>
 <div class="card"><h2>Enter tournament code</h2><p>Got a code from your host? Enter it to see open slots and register your team.</p><form id="cf" class="row"><input class="code-in" id="code" maxlength="8" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false"><button>Enter</button></form><div class="err" id="ce"></div></div>
 <div class="card"><h2>Host &amp; admin login</h2><p>Hosts and admins sign in here.</p><form id="lf" class="stack"><input id="un" placeholder="Username" autocomplete="username" maxlength="40"><input id="pw" type="password" placeholder="Password" autocomplete="current-password" maxlength="100"><button style="width:100%">Sign in</button></form><div class="err" id="le"></div><div id="up"></div></div>
@@ -20,7 +21,7 @@ $('#cf').onsubmit=async e=>{e.preventDefault();const c=$('#code').value.trim().t
 $('#lf').onsubmit=async e=>{e.preventDefault();$('#le').textContent='';$('#up').innerHTML='';try{const me=await busy(e.target.querySelector('button'),()=>api('/login','POST',{username:$('#un').value,password:$('#pw').value}));S.me=me;S.tab=me.role==='admin'?'hosts':'tourn';dash()}catch(x){if(x.data&&x.data.expired){$('#up').innerHTML=`<div class="upg"><b>Upgrade now, your login has expired.</b><a class="wa" href="https://wa.me/${WA}?text=${encodeURIComponent('Hi, my host login has expired. I want to renew it.')}" target="_blank" rel="noopener noreferrer">${WAI}Renew on WhatsApp</a></div>`}else $('#le').textContent=x.message}}}
 
 /* ---------------- PUBLIC TOURNAMENT ---------------- */
-function tourney(code,d){clearInterval(poll);
+function tourney(code,d){app_still();clearInterval(poll);
 const draw=d=>{const free=d.slots-d.taken;
 const B=d.format==='bracket',slots=B?`<div class="scroll">${wcHtml(d.bracket||skel(d),null,d.prize)}</div>`:Array.from({length:d.slots},(_,i)=>`<div class="slot ${i>=d.taken?'o':''}">${i>=d.taken?'OPEN':'—'}</div>`).join('');
 const rk=d.rank&&d.rank.matches.length&&d.rank.overall.length?`<div class="card"><h2>Leaderboard</h2><p>${d.rank.matches.length} match${d.rank.matches.length===1?'':'es'} played · <a class="lnk" href="/?live=${code}" target="_blank" rel="noopener">Open live display ↗</a></p><div class="scroll"><table><tr><th>#</th><th>Team</th><th>Played</th><th>Elims</th><th>Points</th></tr>${d.rank.overall.map((r,i)=>`<tr><td><b>${i+1}</b></td><td>${esc(r.team)}</td><td>${r.played}</td><td>${r.kills}</td><td><b>${r.total}</b></td></tr>`).join('')}</table></div></div>`:'';
@@ -36,12 +37,13 @@ $('#bk').onclick=e=>{e.preventDefault();app.dataset.v='';home()};
 const rf=$('#rf');if(rf)rf.onsubmit=async e=>{e.preventDefault();$('#re').textContent='';const g=i=>$('#'+i).value.trim();
 try{await busy(rf.querySelector('button'),()=>api('/t/'+code+'/register','POST',B?{team:g('tn')}:{team:g('tn'),players:[1,2,3,4].map(i=>g('p'+i)),subs:[g('s1'),g('s2'),g('s3')].filter(Boolean)}));clearInterval(poll);$('#regbox').innerHTML=`<div class="card ok"><div class="tick">✓</div><h2>You're in!</h2><p>${esc(g('tn'))} is registered. Good luck!</p></div>`;}catch(x){$('#re').textContent=x.message}}};
 app.dataset.v='';draw(d);
-poll=setInterval(async()=>{try{draw(await api('/t/'+code))}catch{}},3000)}
+let last=JSON.stringify(d);poll=setInterval(async()=>{try{const n=await api('/t/'+code),g=JSON.stringify(n);if(g!==last){last=g;draw(n)}}catch{}},3000)}
 
 /* ---------------- DASHBOARD ---------------- */
-async function load(){const [ts,hs]=await Promise.all([api('/manage/tournaments'),S.me.role==='admin'?api('/admin/hosts'):[]]);S.ts=ts;S.hosts=hs}
-async function dash(){app.dataset.v='';clearInterval(poll);try{await load()}catch(x){if(x.data&&x.data.expired){S.me=null;home();toast(x.message,1);return}S.me=null;return home()}
-draw();if(!S.es){S.es=new EventSource('/api/stream');S.es.onmessage=async()=>{if(document.activeElement&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){S.dirty=true;return}try{await load();draw()}catch{}}}}
+let SIG='';
+async function load(){const [ts,hs]=await Promise.all([api('/manage/tournaments'),S.me.role==='admin'?api('/admin/hosts'):[]]);const n=JSON.stringify([ts,hs]),ch=n!==SIG;SIG=n;S.ts=ts;S.hosts=hs;return ch}
+async function dash(){app_still();app.dataset.v='';clearInterval(poll);try{await load()}catch(x){if(x.data&&x.data.expired){S.me=null;home();toast(x.message,1);return}S.me=null;return home()}
+draw();if(!S.es){S.es=new EventSource('/api/stream');S.es.onmessage=async()=>{if(document.activeElement&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){S.dirty=true;return}try{if(await load())draw()}catch{}}}}
 const stat=(n,l)=>`<div class="card stat"><b>${n}</b><small>${l}</small></div>`;
 function draw(){const a=S.me.role==='admin',y=window.scrollY;
 const mine=a?S.ts.filter(t=>!t.host_id):S.ts,list=S.tab==='tourn'&&a?S.ts:mine;
@@ -155,8 +157,8 @@ function hostsView(now){return`<div class="card"><h2>Add a host login</h2><p>Cre
 ${S.hosts.length?S.hosts.map(h=>{const ex=h.expires_at<now,left=Math.ceil((h.expires_at-now)/864e5);return`<div class="card"><div class="th" style="cursor:default"><div><h3>${esc(h.username)} ${h.suspended?'<span class="badge r">SUSPENDED</span>':ex?'<span class="badge r">EXPIRED</span>':'<span class="badge">ACTIVE</span>'}</h3><small>${ex?'Expired '+esc(fmt(h.expires_at)):left+' day'+(left===1?'':'s')+' left · until '+esc(fmt(h.expires_at))} · ${h.tournaments} tournament${h.tournaments===1?'':'s'}</small></div></div><div class="acts" style="margin:14px 0 0"><select data-days="${h.id}" style="width:auto"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">1 year</option></select><button class="sm gold" data-a="renew" data-id="${h.id}">${ex?'Renew':'Extend'}</button>${ex?'':`<button class="sm sec" data-a="hsusp" data-id="${h.id}" data-v="${h.suspended?0:1}">${h.suspended?'Unsuspend':'Suspend'}</button>`}<button class="sm dng" data-a="hdel" data-id="${h.id}" data-n="${esc(h.username)}">Delete permanently</button></div></div>`}).join(''):'<div class="card empty">No hosts yet. Create the first login above.</div>'}`}
 
 /* ---------------- actions ---------------- */
-const run=async(b,f,ok)=>{try{await busy(b,f);ok&&toast(ok);await load();draw()}catch(x){toast(x.message,1)}};
-document.addEventListener('focusout',()=>setTimeout(async()=>{if(S.dirty&&S.me&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){S.dirty=false;try{await load();draw()}catch{}}},150));
+const run=async(b,f,ok)=>{try{await busy(b,f);ok&&toast(ok);if(await load())draw()}catch(x){toast(x.message,1)}};
+document.addEventListener('focusout',()=>setTimeout(async()=>{if(S.dirty&&S.me&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){S.dirty=false;try{if(await load())draw()}catch{}}},150));
 const sget=(id,d)=>{const g=k=>document.querySelector(`[data-e="ms:${id}:${d.r}-${d.m}:${k}"]`);return[+g('a').value||0,+g('b').value||0]};
 const sapi=(id,d,sa,sb)=>api('/manage/tournaments/'+id+'/bracket/score','POST',{r:+d.r,m:+d.m,sa,sb}).then(()=>clrEd('ms:'+id+':'+d.r+'-'+d.m));
 app.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;const d=b.dataset,id=d.id;
@@ -172,7 +174,7 @@ mdel:async()=>{if(await ask('Delete this match and its results?','Delete'))run(b
 lvpush:()=>{const g=k=>document.querySelector(`[data-e="lv:${id}:${k}"]`);run(b,()=>api('/manage/tournaments/'+id+'/live','PUT',{view:g('view').value,match:g('match').value||null}).then(()=>clrEd('lv:'+id+':')),'Display updated')},
 sbump:()=>{const [sa,sb]=sget(id,d);run(b,()=>sapi(id,d,d.s==='a'?Math.max(0,sa+ +d.d):sa,d.s==='b'?Math.max(0,sb+ +d.d):sb))},
 supd:()=>{const [sa,sb]=sget(id,d);run(b,()=>sapi(id,d,sa,sb),'Score updated')},
-sgo:async()=>{const [sa,sb]=sget(id,d);try{await busy(b,async()=>{await sapi(id,d,sa,sb);await api('/manage/tournaments/'+id+'/live','PUT',{r:+d.r,m:+d.m})});await load();draw();liveOpen(()=>tOf(id));toast('Match is live on the display')}catch(x){toast(x.message,1)}},
+sgo:async()=>{const [sa,sb]=sget(id,d);try{await busy(b,async()=>{await sapi(id,d,sa,sb);await api('/manage/tournaments/'+id+'/live','PUT',{r:+d.r,m:+d.m})});if(await load())draw();liveOpen(()=>tOf(id));toast('Match is live on the display')}catch(x){toast(x.message,1)}},
 sfin:()=>{const [sa,sb]=sget(id,d);if(sa===sb)return toast('Scores are tied. A knockout match needs a winner.',1);
 run(b,()=>api('/manage/tournaments/'+id+'/bracket/match','POST',{r:+d.r,m:+d.m,winner:sa>sb?'a':'b',sa,sb}).then(()=>clrEd('ms:'+id+':'+d.r+'-'+d.m)),'Match finished')},
 sundo:()=>run(b,()=>api('/manage/tournaments/'+id+'/bracket/match','POST',{r:+d.r,m:+d.m,winner:null}),'Result undone'),
@@ -199,10 +201,10 @@ M[d.a]&&M[d.a]()});
 app.addEventListener('submit',async e=>{const f=e.target;
 if(f.classList.contains('rgf')){e.preventDefault();const v=Object.fromEntries(new FormData(f)),id=f.dataset.id,T=tOf(id),B=T.format==='bracket';
 const body=B?{team:v.team}:{team:v.team,players:[v.p1,v.p2,v.p3,v.p4],subs:[v.s1,v.s2,v.s3].filter(Boolean)};
-try{const r=await busy(f.querySelector('button'),()=>api('/manage/tournaments/'+id+'/teams','POST',body));clrEd('rg:'+id+':');toast(B?'Player registered':'Team registered');if(r.redraw)toast('Redraw the bracket to include the new player');await load();draw()}catch(x){toast(x.message,1)}return}
+try{const r=await busy(f.querySelector('button'),()=>api('/manage/tournaments/'+id+'/teams','POST',body));clrEd('rg:'+id+':');toast(B?'Player registered':'Team registered');if(r.redraw)toast('Redraw the bracket to include the new player');if(await load())draw()}catch(x){toast(x.message,1)}return}
 if(f.classList.contains('mkf')){e.preventDefault();const v=Object.fromEntries(new FormData(f)),id=f.dataset.id;
-try{const r=await busy(f.querySelector('button'),()=>api('/manage/tournaments/'+id+'/matches','POST',{label:v.label,day:+v.day||1,map:v.map}));S.msel[id]=r.id;clrEd('mk:'+id+':');toast('Match created');await load();draw()}catch(x){toast(x.message,1)}return}if(f.id==='hf'){e.preventDefault();const v=Object.fromEntries(new FormData(f));try{await busy(f.querySelector('button'),()=>api('/admin/hosts','POST',{username:v.u,password:v.p,days:+v.d}));f.reset();toast('Host login created');await load();draw()}catch(x){toast(x.message,1)}}
-if(f.id==='nf'){e.preventDefault();const v=Object.fromEntries(new FormData(f));try{await busy(f.querySelector('button'),()=>api('/manage/tournaments','POST',{name:v.name,game:v.game,slots:+v.slots,starts_at:v.starts?new Date(v.starts).getTime():null,prize:v.prize,info:v.info}));S.newOpen=false;toast('Tournament created');await load();draw()}catch(x){toast(x.message,1)}}});
+try{const r=await busy(f.querySelector('button'),()=>api('/manage/tournaments/'+id+'/matches','POST',{label:v.label,day:+v.day||1,map:v.map}));S.msel[id]=r.id;clrEd('mk:'+id+':');toast('Match created');if(await load())draw()}catch(x){toast(x.message,1)}return}if(f.id==='hf'){e.preventDefault();const v=Object.fromEntries(new FormData(f));try{await busy(f.querySelector('button'),()=>api('/admin/hosts','POST',{username:v.u,password:v.p,days:+v.d}));f.reset();toast('Host login created');if(await load())draw()}catch(x){toast(x.message,1)}}
+if(f.id==='nf'){e.preventDefault();const v=Object.fromEntries(new FormData(f));try{await busy(f.querySelector('button'),()=>api('/manage/tournaments','POST',{name:v.name,game:v.game,slots:+v.slots,starts_at:v.starts?new Date(v.starts).getTime():null,prize:v.prize,info:v.info}));S.newOpen=false;toast('Tournament created');if(await load())draw()}catch(x){toast(x.message,1)}}});
 
 app.addEventListener('input',e=>{const f=e.target.form;if(!f||f.id!=='nf')return;const T=/^\s*tdm/i.test(f.elements['name'].value),sl=f.elements['slots'],h=$('#fh'),n=+sl.value;sl.placeholder=T?'How many players? (2-64)':'Number of slots';h.hidden=!T;if(T)h.innerHTML='🏆 <b>Knockout bracket</b> · '+(n>=2&&n<=64?bNames(n).join(' → ')+' · '+n+' players':'enter how many players (2-64) to preview the rounds')});
 (async()=>{const lc=(new URLSearchParams(location.search).get('live')||'').toUpperCase();
