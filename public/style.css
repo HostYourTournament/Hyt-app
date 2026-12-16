@@ -70,3 +70,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
 .lv .bk{justify-content:center;margin:0 auto}.lv .bcol{min-width:250px}.lv .bt{font-size:15px;padding:11px 12px}.lv .bm{background:#ffffff08;border-color:#ffffff22}
 .lfoot{display:flex;justify-content:space-between;color:#aab2c2;font-size:9px;letter-spacing:2.5px;margin-top:18px;border-top:1px solid #ffffff22;padding-top:13px}
 .lx{position:fixed;right:13px;top:12px;width:30px;height:30px;padding:0;border-radius:50%;opacity:.28;background:#ffffff0b;border:1px solid #ffffff18;box-shadow:none;z-index:2}.lx:hover{opacity:.95}.lf{right:52px}
+.bk.wc{justify-content:center;gap:14px}.wc .bcol{min-width:170px}.wc .bcol.fin{min-width:230px}.fin .bms{justify-content:center;gap:22px}
+.trophy{text-align:center;font-size:54px;line-height:1}.trophy small{display:block;font-size:10px;letter-spacing:3px;color:var(--muted);margin-top:8px;font-weight:900}.trophy b{display:block;font-size:20px;color:var(--gold);margin-top:4px}
+.bt.op span{color:var(--green)}.bt.rg span{color:var(--gold)}
+.lv .wc .bcol{min-width:190px}.lv .wc .bcol.fin{min-width:250px}.lv .wc .bt{font-size:13px;padding:8px 10px}
