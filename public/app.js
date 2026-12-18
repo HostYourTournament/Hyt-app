@@ -193,7 +193,7 @@ mrsave:()=>{const res={};document.querySelectorAll(`.mres[data-mt="${d.m}"] tr[d
 run(b,()=>api('/manage/tournaments/'+id+'/matches/'+d.m,'PUT',{results:res}).then(()=>clrEd('mr:'+id+':'+d.m+':')),'Match results saved')},
 mdel:async()=>{if(await ask('Delete this match and its results?','Delete'))run(b,()=>api('/manage/tournaments/'+id+'/matches/'+d.m,'DELETE').then(()=>{clrEd('mr:'+id+':'+d.m+':');delete S.msel[id]}),'Match deleted')},
 lvpush:()=>{const g=k=>document.querySelector(`[data-e="lv:${id}:${k}"]`);run(b,()=>api('/manage/tournaments/'+id+'/live','PUT',{view:g('view').value,match:g('match').value||null}).then(()=>clrEd('lv:'+id+':')),'Display updated')},
-sbump:()=>{const [sa,sb]=sget(id,d);run(b,()=>sapi(id,d,d.s==='a'?Math.max(0,sa+ +d.d):sa,d.s==='b'?Math.max(0,sb+ +d.d):sb))},
+sbump:()=>run(b,()=>api('/manage/tournaments/'+id+'/bracket/score','POST',{r:+d.r,m:+d.m,sa:d.s==='a'?+d.d:0,sb:d.s==='b'?+d.d:0,dlt:true}).then(()=>clrEd('ms:'+id+':'+d.r+'-'+d.m))),
 supd:()=>{const [sa,sb]=sget(id,d);run(b,()=>sapi(id,d,sa,sb),'Score updated')},
 sgo:async()=>{const [sa,sb]=sget(id,d);try{await busy(b,async()=>{await sapi(id,d,sa,sb);await api('/manage/tournaments/'+id+'/live','PUT',{r:+d.r,m:+d.m})});if(await load())draw();liveOpen(()=>tOf(id));toast('Match is live on the display')}catch(x){toast(x.message,1)}},
 sfin:()=>{const [sa,sb]=sget(id,d);if(sa===sb)return toast('Scores are tied. A knockout match needs a winner.',1);
