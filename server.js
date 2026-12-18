@@ -8,14 +8,15 @@ const app=express();app.set('trust proxy',1);app.disable('x-powered-by');
 app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'"],styleSrcAttr:["'unsafe-inline'"],imgSrc:["'self'","data:"],connectSrc:["'self'"],frameAncestors:["'none'"],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"]}}}));
 app.use(express.json({limit:'64kb'}));app.use(cp());
 app.use('/api',rl({windowMs:60000,limit:150,standardHeaders:true,legacyHeaders:false}));
+app.use('/api',(q,s,n)=>{s.set('Cache-Control','no-store');n()});
 app.use('/api',(q,s,n)=>{if(q.method!=='GET'&&q.get('x-hyt')!=='1')return s.status(403).json({error:'Blocked'});n()});
 const A=(f)=>(q,s,n)=>f(q,s,n).catch(e=>{console.error(e);s.status(500).json({error:'Server error'})});
 const Q=async(sql,args=[])=>(await db.execute({sql,args})).rows.map(r=>({...r}));
 const clean=(v,m)=>typeof v==='string'?v.replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,m):'';
 const int=(v,a,b)=>{v=Number(v);return Number.isInteger(v)&&v>=a&&v<=b?v:null};
 const eq=(a,b)=>{const h=x=>crypto.createHash('sha256').update(String(x)).digest();return crypto.timingSafeEqual(h(a),h(b))};
-const sse=new Set();const ping=()=>sse.forEach(r=>r.write('data: 1\n\n'));
-setInterval(()=>sse.forEach(r=>r.write(': hb\n\n')),25000);
+const sse=new Set(),psse=new Set();const ping=()=>{sse.forEach(r=>r.write('data: 1\n\n'));psse.forEach(r=>r.write('data: 1\n\n'))};
+setInterval(()=>{sse.forEach(r=>r.write(': hb\n\n'));psse.forEach(r=>r.write(': hb\n\n'))},15000);
 const ALPHA='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const mkCode=()=>Array.from({length:8},()=>ALPHA[crypto.randomInt(ALPHA.length)]).join('');
 
@@ -72,10 +73,12 @@ if(u.expires_at<Date.now())return s.status(403).json({expired:true,error:'Upgrad
 sign({r:'host',id:u.id});s.json({role:'host',name:u.username})}));
 app.post('/api/logout',(q,s)=>{s.clearCookie('s',cookieOpts);s.json({ok:1})});
 app.get('/api/me',auth,(q,s)=>s.json({role:q.u.role,name:q.u.name||ADMIN_USER}));
-app.get('/api/stream',auth,(q,s)=>{s.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache',Connection:'keep-alive'});s.flushHeaders();s.write(': ok\n\n');sse.add(s);q.on('close',()=>sse.delete(s))});
+app.get('/api/stream',auth,(q,s)=>{s.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform',Connection:'keep-alive','X-Accel-Buffering':'no'});s.flushHeaders();s.write('retry: 2000\n\n: ok\n\n');sse.add(s);q.on('close',()=>sse.delete(s))});
 
 /* ---------- public: code holders can ONLY view open slots + register ---------- */
 const CODE=/^[A-Z0-9]{8}$/;
+/* public live stream: displays get a nudge the instant anything changes, then re-fetch /api/t/:code */
+app.get('/api/t/:code/stream',(q,s)=>{if(!CODE.test(q.params.code.toUpperCase())||psse.size>=1000)return s.status(404).end();s.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform',Connection:'keep-alive','X-Accel-Buffering':'no'});s.flushHeaders();s.write('retry: 2000\n\n: ok\n\n');psse.add(s);q.on('close',()=>psse.delete(s))});
 app.get('/api/t/:code',A(async(q,s)=>{const c=q.params.code.toUpperCase();if(!CODE.test(c))return s.status(404).json({error:'Invalid tournament code'});
 const [t]=await Q('SELECT * FROM tournaments WHERE code=? AND suspended=0',[c]);if(!t)return s.status(404).json({error:'Invalid tournament code'});
 const tm=await Q('SELECT id,name FROM teams WHERE tournament_id=? ORDER BY created_at',[t.id]),n=tm.length;
