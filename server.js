@@ -163,18 +163,22 @@ if(names.length<2)return s.status(400).json({error:'At least 2 teams must regist
 await Q("UPDATE tournaments SET bracket=?,status='closed',live=NULL WHERE id=?",[JSON.stringify(buildBracket(names,t.slots)),t.id]);ping();s.json({ok:1})}));
 app.post('/api/manage/tournaments/:id/bracket/score',auth,A(async(q,s)=>{const t=await getB(q,s);if(!t)return;if(!t.bracket)return s.status(400).json({error:'Draw the bracket first'});
 if(t.status==='open')return s.status(400).json({error:'Close registration first'});
-const b=JSON.parse(t.bracket),r=int(q.body.r,0,20),i=int(q.body.m,0,64),m=b.rounds[r]&&b.rounds[r].matches[i],sa=int(q.body.sa,0,999),sb=int(q.body.sb,0,999);
+const b=JSON.parse(t.bracket),r=int(q.body.r,0,20),i=int(q.body.m,0,64),m=b.rounds[r]&&b.rounds[r].matches[i],dl=q.body.dlt===true,cl=(v,x)=>Math.min(999,Math.max(0,(+v||0)+Math.max(-5,Math.min(5,Math.trunc(+x)||0)))),sa=dl?cl(m&&m.sa,q.body.sa):int(q.body.sa,0,999),sb=dl?cl(m&&m.sb,q.body.sb):int(q.body.sb,0,999);
 if(!m||!m.a||!m.b||m.a==='BYE'||m.b==='BYE'||sa===null||sb===null)return s.status(400).json({error:'Match not ready'});
 if(m.w)return s.status(400).json({error:'Match already finished. Undo the result first'});
 m.sa=sa;m.sb=sb;await Q('UPDATE tournaments SET bracket=? WHERE id=?',[JSON.stringify(b),t.id]);ping();s.json({ok:1})}));
+/* when the live match is finished, the next unfinished match goes live on every display at once */
+const nextLive=(b,r,i)=>{const ok=m=>m&&m.a&&m.b&&m.a!=='BYE'&&m.b!=='BYE'&&!m.w,ms=b.rounds[r].matches;
+for(let k=i+1;k<ms.length;k++)if(ok(ms[k]))return{r,m:k};for(let k=0;k<i;k++)if(ok(ms[k]))return{r,m:k};
+for(let x=r+1;x<b.rounds.length;x++)for(let k=0;k<b.rounds[x].matches.length;k++)if(ok(b.rounds[x].matches[k]))return{r:x,m:k};return null};
 app.post('/api/manage/tournaments/:id/bracket/match',auth,A(async(q,s)=>{const t=await getB(q,s);if(!t)return;if(!t.bracket)return s.status(400).json({error:'Draw the bracket first'});
 if(t.status==='open')return s.status(400).json({error:'Close registration first'});
 const b=JSON.parse(t.bracket),r=int(q.body.r,0,20),i=int(q.body.m,0,64),m=b.rounds[r]&&b.rounds[r].matches[i],w=q.body.winner;
 if(!m||!m.a||!m.b||m.a==='BYE'||m.b==='BYE'||!['a','b',null].includes(w))return s.status(400).json({error:'Match not ready'});
 const nx=b.rounds[r+1]&&b.rounds[r+1].matches[i>>1];if(nx&&nx.w)return s.status(400).json({error:'Undo the next round first'});
-if(w){m.sa=int(q.body.sa,0,999)||0;m.sb=int(q.body.sb,0,999)||0}m.w=w;
+if(w){if(q.body.sa!==undefined)m.sa=int(q.body.sa,0,999)||0;if(q.body.sb!==undefined)m.sb=int(q.body.sb,0,999)||0}m.w=w;
 if(nx)nx[i%2?'b':'a']=w?(w==='a'?m.a:m.b):null;
-await Q('UPDATE tournaments SET bracket=? WHERE id=?',[JSON.stringify(b),t.id]);ping();s.json({ok:1})}));
+await Q('UPDATE tournaments SET bracket=? WHERE id=?',[JSON.stringify(b),t.id]);if(w){const lv=pj(t.live,null);if(lv&&lv.r===r&&lv.m===i){const n=nextLive(b,r,i);if(n)await setJ(t,'live',n)}}ping();s.json({ok:1})}));
 /* later rounds: order[k] = which previous-round match feeds slot k. Whole branches move, so winners still advance correctly */
 function reorder(b,r,order){let o=order;for(let p=r-1;p>=0;p--){const old=b.rounds[p].matches;b.rounds[p].matches=o.map(j=>old[j]);o=o.flatMap(j=>[2*j,2*j+1])}
 for(let x=r;x<b.rounds.length;x++)b.rounds[x].matches=b.rounds[x].matches.map((m,i)=>{const pv=b.rounds[x-1].matches,side=k=>x===r&&pv[k].w?pv[k][pv[k].w]:null;return{a:side(2*i),b:side(2*i+1),sa:0,sb:0,w:null}});
