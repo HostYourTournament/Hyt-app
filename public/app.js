@@ -43,7 +43,7 @@ let last=JSON.stringify(d);poll=setInterval(async()=>{try{const n=await api('/t/
 let SIG='';
 async function load(){const [ts,hs]=await Promise.all([api('/manage/tournaments'),S.me.role==='admin'?api('/admin/hosts'):[]]);const n=JSON.stringify([ts,hs]),ch=n!==SIG;SIG=n;S.ts=ts;S.hosts=hs;return ch}
 async function dash(){app_still();app.dataset.v='';clearInterval(poll);try{await load()}catch(x){if(x.data&&x.data.expired){S.me=null;home();toast(x.message,1);return}S.me=null;return home()}
-draw();if(!S.es){S.es=new EventSource('/api/stream');S.es.onmessage=async()=>{if(document.activeElement&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){S.dirty=true;return}try{if(await load())draw()}catch{}}}}
+draw();if(!S.es){S.es=new EventSource('/api/stream');const sync=async()=>{if(!S.me)return;try{const typing=document.activeElement&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);if(typing){S.dirty=true;if(LV&&await load())liveDraw();return}if(await load())draw()}catch{}};S.es.onmessage=sync;S.es.onopen=sync;document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});window.addEventListener('online',sync);window.addEventListener('focus',sync);setInterval(()=>{if(LV)sync()},3000)}}
 const stat=(n,l)=>`<div class="card stat"><b>${n}</b><small>${l}</small></div>`;
 function draw(){const a=S.me.role==='admin',y=window.scrollY;
 const mine=a?S.ts.filter(t=>!t.host_id):S.ts,list=S.tab==='tourn'&&a?S.ts:mine;
@@ -229,7 +229,7 @@ if(f.id==='nf'){e.preventDefault();const v=Object.fromEntries(new FormData(f));t
 
 app.addEventListener('input',e=>{const f=e.target.form;if(!f||f.id!=='nf')return;const T=/^\s*tdm/i.test(f.elements['name'].value),sl=f.elements['slots'],h=$('#fh'),n=+sl.value;sl.placeholder=T?'How many players? (2-64)':'Number of slots';h.hidden=!T;if(T)h.innerHTML='🏆 <b>Knockout bracket</b> · '+(n>=2&&n<=64?bNames(n).join(' → ')+' · '+n+' players':'enter how many players (2-64) to preview the rounds')});
 (async()=>{const lc=(new URLSearchParams(location.search).get('live')||'').toUpperCase();
-if(/^[A-Z0-9]{8}$/.test(lc)){try{PD=await api('/t/'+lc)}catch{document.body.textContent='Display not available';return}liveOpen(()=>PD,true);setInterval(async()=>{try{PD=await api('/t/'+lc);liveDraw()}catch{}},2500);return}
+if(/^[A-Z0-9]{8}$/.test(lc)){try{PD=await api('/t/'+lc)}catch{document.body.textContent='Display not available';return}liveOpen(()=>PD,true);let run=0,again=0;const refresh=async()=>{if(run){again=1;return}run=1;try{PD=await api('/t/'+lc);liveDraw()}catch{}run=0;if(again){again=0;refresh()}};setInterval(refresh,2000);const conn=()=>{const es=new EventSource('/api/t/'+lc+'/stream');es.onmessage=refresh;es.onopen=refresh;es.onerror=()=>{if(es.readyState===2){setTimeout(conn,2000)}}};conn();document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});window.addEventListener('online',refresh);window.addEventListener('focus',refresh);return}
 try{S.me=await api('/me');S.tab=S.me.role==='admin'?'hosts':'tourn';dash()}catch{home()}})();
 
 /* keep typed values, live-update match points, handle the match pickers */
