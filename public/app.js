@@ -201,7 +201,7 @@ run(b,()=>api('/manage/tournaments/'+id+'/bracket/match','POST',{r:+d.r,m:+d.m,w
 sundo:()=>run(b,()=>api('/manage/tournaments/'+id+'/bracket/match','POST',{r:+d.r,m:+d.m,winner:null}),'Result undone'),
 sstop:()=>run(b,()=>api('/manage/tournaments/'+id+'/live','PUT',{r:null}),'Display switched back to the bracket'),
 out:async()=>{await api('/logout','POST').catch(()=>{});S.me=null;home()},
-live:()=>liveOpen(()=>S.ts.find(x=>String(x.id)===id)),
+live:()=>{const onLive=S.sub[id]==='match';liveOpen(()=>{const t=S.ts.find(x=>String(x.id)===id);return t&&!onLive?{...t,live:null}:t})},
 dlink:async()=>{const u=location.origin+'/?live='+d.v;try{await navigator.clipboard.writeText(u);toast('Display link copied')}catch{toast(u)}},
 draw:async()=>{if(d.has==='1'&&!await ask('Redraw the bracket? Current match results will be lost.','Redraw'))return;run(b,()=>api('/manage/tournaments/'+id+'/bracket','POST',{action:'draw'}),'Bracket drawn')},
 bpub:()=>run(b,()=>api('/manage/tournaments/'+id+'/bracket','POST',{action:'pub',pub:d.v==='1'}),d.v==='1'?'Bracket visible to players':'Bracket hidden'),
