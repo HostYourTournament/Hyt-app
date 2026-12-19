@@ -24,7 +24,7 @@ const mkCode=()=>Array.from({length:8},()=>ALPHA[crypto.randomInt(ALPHA.length)]
 `CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT UNIQUE NOT NULL COLLATE NOCASE,pass TEXT NOT NULL,expires_at INTEGER NOT NULL,suspended INTEGER DEFAULT 0,created_at INTEGER NOT NULL)`,
 `CREATE TABLE IF NOT EXISTS tournaments(id INTEGER PRIMARY KEY AUTOINCREMENT,code TEXT UNIQUE NOT NULL,host_id INTEGER NOT NULL DEFAULT 0,name TEXT NOT NULL,game TEXT,slots INTEGER NOT NULL,starts_at INTEGER,prize TEXT,info TEXT,status TEXT DEFAULT 'open',suspended INTEGER DEFAULT 0,results TEXT DEFAULT '[]',created_at INTEGER NOT NULL)`,
 `CREATE TABLE IF NOT EXISTS teams(id INTEGER PRIMARY KEY AUTOINCREMENT,tournament_id INTEGER NOT NULL,name TEXT NOT NULL,players TEXT NOT NULL,subs TEXT NOT NULL,created_at INTEGER NOT NULL)`,
-`CREATE INDEX IF NOT EXISTS ix_teams_t ON teams(tournament_id)`],'write');for(const c of ["format TEXT DEFAULT 'standard'",'bracket TEXT','scoring TEXT','matches TEXT','live TEXT'])try{await db.execute('ALTER TABLE tournaments ADD COLUMN '+c)}catch{}})().catch(e=>{console.error('DB init failed',e);process.exit(1)});
+`CREATE INDEX IF NOT EXISTS ix_teams_t ON teams(tournament_id)`],'write');for(const c of ["format TEXT DEFAULT 'standard'",'bracket TEXT','scoring TEXT','matches TEXT','live TEXT','sponsor TEXT'])try{await db.execute('ALTER TABLE tournaments ADD COLUMN '+c)}catch{}})().catch(e=>{console.error('DB init failed',e);process.exit(1)});
 
 /* ---------- knockout bracket (TDM tournaments) ---------- */
 const rName=n=>n===2?'Final':n===4?'Semi-finals':n===8?'Quarter-finals':'Round of '+n;
@@ -85,7 +85,7 @@ const tm=await Q('SELECT id,name FROM teams WHERE tournament_id=? ORDER BY creat
 const host=t.host_id?(await Q('SELECT expires_at,suspended FROM users WHERE id=?',[t.host_id]))[0]:{};
 if(t.host_id&&(!host||host.suspended||host.expires_at<Date.now()))return s.status(404).json({error:'This tournament is unavailable'});
 const B=t.format==='bracket',live=pj(t.live,null),bk=pj(t.bracket,null);
-s.json({name:t.name,game:t.game,starts_at:t.starts_at,prize:t.prize,info:t.info,slots:t.slots,taken:n,open:t.status==='open'&&n<t.slots,results:pj(t.results,[]),format:t.format||'standard',status:t.status,
+s.json({name:t.name,sponsor:t.sponsor||null,game:t.game,starts_at:t.starts_at,prize:t.prize,info:t.info,slots:t.slots,taken:n,open:t.status==='open'&&n<t.slots,results:pj(t.results,[]),format:t.format||'standard',status:t.status,
 bracket:bk&&(bk.pub||live)?bk:null,live,scoring:B?null:scOf(t),rank:B?null:rankOf(t,tm),slotTeams:(B?!bk:live&&live.view==='slots')?tm.map(x=>x.name):null})}));
 /* shared by public registration and host/admin registration. returns null or [status,message] */
 async function register(t,b){const name=clean(b.team,24),pl=(Array.isArray(b.players)?b.players:[]).map(x=>clean(x,24)),sb=(Array.isArray(b.subs)?b.subs:[]).map(x=>clean(x,24)).filter(Boolean);
@@ -112,10 +112,14 @@ s.json(ts.map(t=>{const tm=teams.filter(x=>x.tournament_id===t.id),B=t.format===
 app.post('/api/manage/tournaments',auth,A(async(q,s)=>{const b=q.body,name=clean(b.name,60),fmt=/^tdm/i.test(name)?'bracket':'standard',slots=int(b.slots,2,fmt==='bracket'?64:200);
 if(!name||!slots)return s.status(400).json({error:'Enter a name and slots (2-200)'});
 const hid=q.u.role==='admin'?0:q.u.id;
-for(let i=0;i<8;i++){try{await Q('INSERT INTO tournaments(code,host_id,name,game,slots,starts_at,prize,info,created_at,format) VALUES(?,?,?,?,?,?,?,?,?,?)',[mkCode(),hid,name,clean(b.game,40),slots,Number(b.starts_at)||null,clean(b.prize,60),clean(b.info,800),Date.now(),fmt]);ping();return s.json({ok:1})}catch(e){if(!/UNIQUE/i.test(String(e)))throw e}}
+for(let i=0;i<8;i++){try{await Q('INSERT INTO tournaments(code,host_id,name,game,slots,starts_at,prize,info,created_at,format,sponsor) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[mkCode(),hid,name,clean(b.game,40),slots,Number(b.starts_at)||null,clean(b.prize,60),clean(b.info,800),Date.now(),fmt,clean(b.sponsor,60)||null]);ping();return s.json({ok:1})}catch(e){if(!/UNIQUE/i.test(String(e)))throw e}}
 s.status(500).json({error:'Could not generate code'})}));
 app.patch('/api/manage/tournaments/:id',auth,A(async(q,s)=>{const t=await getT(q,s);if(!t)return;const b=q.body;
 if(b.status==='open'||b.status==='closed')await Q('UPDATE tournaments SET status=? WHERE id=?',[b.status,t.id]);
+if(typeof b.name==='string'){const n=clean(b.name,60);if(!n)return s.status(400).json({error:'Tournament name cannot be empty'});await Q('UPDATE tournaments SET name=? WHERE id=?',[n,t.id])}
+if(typeof b.sponsor==='string')await Q('UPDATE tournaments SET sponsor=? WHERE id=?',[clean(b.sponsor,60)||null,t.id]);
+if(typeof b.game==='string')await Q('UPDATE tournaments SET game=? WHERE id=?',[clean(b.game,40),t.id]);
+if(typeof b.prize==='string')await Q('UPDATE tournaments SET prize=? WHERE id=?',[clean(b.prize,60),t.id]);
 if(typeof b.suspended==='boolean'&&q.u.role==='admin')await Q('UPDATE tournaments SET suspended=? WHERE id=?',[b.suspended?1:0,t.id]);
 if(Array.isArray(b.results)){const r=b.results.slice(0,200).map(x=>({team:clean(x.team,24),placement:int(x.placement,0,999)||0,kills:int(x.kills,0,999)||0,points:int(x.points,0,99999)||0})).filter(x=>x.team);await Q('UPDATE tournaments SET results=? WHERE id=?',[JSON.stringify(r.sort((a,b)=>(a.placement||999)-(b.placement||999))),t.id])}
 ping();s.json({ok:1})}));
