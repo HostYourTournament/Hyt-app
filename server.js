@@ -7,7 +7,7 @@ const PROD=process.env.NODE_ENV==='production',DAY=864e5;
 const app=express();app.set('trust proxy',1);app.disable('x-powered-by');
 app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'"],styleSrcAttr:["'unsafe-inline'"],imgSrc:["'self'","data:"],connectSrc:["'self'"],frameAncestors:["'none'"],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"]}}}));
 app.use(express.json({limit:'64kb'}));app.use(cp());
-app.use('/api',rl({windowMs:60000,limit:150,standardHeaders:true,legacyHeaders:false}));
+app.use('/api',rl({windowMs:60000,limit:600,standardHeaders:true,legacyHeaders:false}));
 app.use('/api',(q,s,n)=>{s.set('Cache-Control','no-store');n()});
 app.use('/api',(q,s,n)=>{if(q.method!=='GET'&&q.get('x-hyt')!=='1')return s.status(403).json({error:'Blocked'});n()});
 const A=(f)=>(q,s,n)=>f(q,s,n).catch(e=>{console.error(e);s.status(500).json({error:'Server error'})});
@@ -16,6 +16,8 @@ const clean=(v,m)=>typeof v==='string'?v.replace(/[\u0000-\u001f<>]/g,'').trim()
 const int=(v,a,b)=>{v=Number(v);return Number.isInteger(v)&&v>=a&&v<=b?v:null};
 const eq=(a,b)=>{const h=x=>crypto.createHash('sha256').update(String(x)).digest();return crypto.timingSafeEqual(h(a),h(b))};
 const sse=new Set(),psse=new Set();const ping=()=>{sse.forEach(r=>r.write('data: 1\n\n'));psse.forEach(r=>r.write('data: 1\n\n'))};
+/* live screen presence: tell admin dashboards when a display opens or closes */
+let pt;const presence=()=>{clearTimeout(pt);pt=setTimeout(()=>sse.forEach(r=>r.admin&&r.write('data: 1\n\n')),500)};
 setInterval(()=>{sse.forEach(r=>r.write(': hb\n\n'));psse.forEach(r=>r.write(': hb\n\n'))},15000);
 const ALPHA='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const mkCode=()=>Array.from({length:8},()=>ALPHA[crypto.randomInt(ALPHA.length)]).join('');
@@ -73,12 +75,12 @@ if(u.expires_at<Date.now())return s.status(403).json({expired:true,error:'Upgrad
 sign({r:'host',id:u.id});s.json({role:'host',name:u.username})}));
 app.post('/api/logout',(q,s)=>{s.clearCookie('s',cookieOpts);s.json({ok:1})});
 app.get('/api/me',auth,(q,s)=>s.json({role:q.u.role,name:q.u.name||ADMIN_USER}));
-app.get('/api/stream',auth,(q,s)=>{s.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform',Connection:'keep-alive','X-Accel-Buffering':'no'});s.flushHeaders();s.write('retry: 2000\n\n: ok\n\n');sse.add(s);q.on('close',()=>sse.delete(s))});
+app.get('/api/stream',auth,(q,s)=>{s.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform',Connection:'keep-alive','X-Accel-Buffering':'no'});s.flushHeaders();s.write('retry: 2000\n\n: ok\n\n');s.admin=q.u.role==='admin';sse.add(s);q.on('close',()=>sse.delete(s))});
 
 /* ---------- public: code holders can ONLY view open slots + register ---------- */
 const CODE=/^[A-Z0-9]{8}$/;
 /* public live stream: displays get a nudge the instant anything changes, then re-fetch /api/t/:code */
-app.get('/api/t/:code/stream',(q,s)=>{if(!CODE.test(q.params.code.toUpperCase())||psse.size>=1000)return s.status(404).end();s.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform',Connection:'keep-alive','X-Accel-Buffering':'no'});s.flushHeaders();s.write('retry: 2000\n\n: ok\n\n');psse.add(s);q.on('close',()=>psse.delete(s))});
+app.get('/api/t/:code/stream',(q,s)=>{if(!CODE.test(q.params.code.toUpperCase())||psse.size>=1000)return s.status(404).end();s.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform',Connection:'keep-alive','X-Accel-Buffering':'no'});s.flushHeaders();s.write('retry: 2000\n\n: ok\n\n');s.code=q.params.code.toUpperCase();s.host=q.query.who==='host';psse.add(s);presence();q.on('close',()=>{psse.delete(s);presence()})});
 app.get('/api/t/:code',A(async(q,s)=>{const c=q.params.code.toUpperCase();if(!CODE.test(c))return s.status(404).json({error:'Invalid tournament code'});
 const [t]=await Q('SELECT * FROM tournaments WHERE code=? AND suspended=0',[c]);if(!t)return s.status(404).json({error:'Invalid tournament code'});
 const tm=await Q('SELECT id,name FROM teams WHERE tournament_id=? ORDER BY created_at',[t.id]),n=tm.length;
@@ -121,6 +123,7 @@ if(typeof b.sponsor==='string')await Q('UPDATE tournaments SET sponsor=? WHERE i
 if(typeof b.game==='string')await Q('UPDATE tournaments SET game=? WHERE id=?',[clean(b.game,40),t.id]);
 if(typeof b.prize==='string')await Q('UPDATE tournaments SET prize=? WHERE id=?',[clean(b.prize,60),t.id]);
 if(typeof b.suspended==='boolean'&&q.u.role==='admin')await Q('UPDATE tournaments SET suspended=? WHERE id=?',[b.suspended?1:0,t.id]);
+if(b.addSlots!==undefined){const add=int(b.addSlots,1,200),max=t.format==='bracket'?64:200;if(!add||t.slots+add>max)return s.status(400).json({error:t.slots>=max?'Already at the maximum of '+max+' slots':'You can add 1 to '+(max-t.slots)+' more slots'});await Q('UPDATE tournaments SET slots=slots+? WHERE id=? AND slots+?<=?',[add,t.id,add,max])}
 if(Array.isArray(b.results)){const r=b.results.slice(0,200).map(x=>({team:clean(x.team,24),placement:int(x.placement,0,999)||0,kills:int(x.kills,0,999)||0,points:int(x.points,0,99999)||0})).filter(x=>x.team);await Q('UPDATE tournaments SET results=? WHERE id=?',[JSON.stringify(r.sort((a,b)=>(a.placement||999)-(b.placement||999))),t.id])}
 ping();s.json({ok:1})}));
 app.delete('/api/manage/tournaments/:id',auth,A(async(q,s)=>{const t=await getT(q,s);if(!t)return;await db.batch([{sql:'DELETE FROM teams WHERE tournament_id=?',args:[t.id]},{sql:'DELETE FROM tournaments WHERE id=?',args:[t.id]}],'write');ping();s.json({ok:1})}));
@@ -236,6 +239,19 @@ if(typeof b.password==='string'&&b.password.length>=6)await Q('UPDATE users SET 
 ping();s.json({ok:1})}));
 app.delete('/api/admin/hosts/:id',auth,adminOnly,A(async(q,s)=>{const id=int(q.params.id,1,1e9);
 await db.batch([{sql:'DELETE FROM teams WHERE tournament_id IN(SELECT id FROM tournaments WHERE host_id=?)',args:[id]},{sql:'DELETE FROM tournaments WHERE host_id=?',args:[id]},{sql:'DELETE FROM users WHERE id=?',args:[id]}],'write');ping();s.json({ok:1})}));
+
+/* ---------- admin control panel: who has a live display open, and remote control of it ---------- */
+app.get('/api/admin/screens',auth,adminOnly,(q,s)=>{const o={};psse.forEach(r=>{const x=o[r.code]||(o[r.code]={total:0,host:0});x.total++;if(r.host)x.host++});s.json(o)});
+app.post('/api/admin/control/:id',auth,adminOnly,A(async(q,s)=>{const t=await getT(q,s);if(!t)return;const b=q.body,B=t.format==='bracket',bad=m=>s.status(400).json({error:m});
+const old=pj(t.display,{}),d={match:old.match||''};for(const k in DISP)d[k]=DISP[k].includes(b[k])?b[k]:DISP[k].includes(old[k])?old[k]:DISP[k][0];
+if(b.screen!==undefined){let live;
+if(B){if(b.screen==='bracket')live={view:'bracket'};
+else if(b.screen==='match'){if(t.status==='open')return bad('Close registration first');const bk=pj(t.bracket,null),r=int(b.r,0,20),i=int(b.m,0,64),m=bk&&bk.rounds[r]&&bk.rounds[r].matches[i];
+if(!m||!m.a||!m.b||m.a==='BYE'||m.b==='BYE')return bad('Match not ready');live={r,m:i}}else return bad('Choose a view')}
+else{if(!['overall','match','slots'].includes(b.screen))return bad('Choose a view');let match=null;
+if(b.screen==='match'){const x=pj(t.matches,[]).find(x=>x.id===b.match);if(!x)return bad('Create and choose a match first');match=x.id}live={view:b.screen,match}}
+await setJ(t,'live',live);d.view='auto';d.match=''}
+d.at=Date.now();await setJ(t,'display',d);ping();s.json({ok:1})}));
 
 app.use('/api',(q,s)=>s.status(404).json({error:'Not found'}));
 app.use(express.static(__dirname+'/public',{maxAge:'1h'}));
