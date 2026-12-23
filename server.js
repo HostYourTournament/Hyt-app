@@ -46,7 +46,7 @@ const matches=ms.map(m=>{const rows=[];teams.forEach((x,i)=>{const r=m.results&&
 const pp=r.place>0?(sc.placement[r.place-1]||0):0,kp=r2((r.kills||0)*sc.kill),T=tot[i];
 rows.push({team:x.name,place:r.place||0,kills:r.kills||0,pp,kp,pts:r2(pp+kp)});
 T.played++;T.kills+=r.kills||0;T.pp=r2(T.pp+pp);T.kp=r2(T.kp+kp);T.total=r2(T.total+pp+kp);if(r.place===1)T.wins++});
-rows.sort((a,b)=>b.pts-a.pts||b.kills-a.kills||(a.place||999)-(b.place||999));return{id:m.id,label:m.label,day:m.day,map:m.map,rows}});
+rows.sort((a,b)=>b.pts-a.pts||b.kills-a.kills||(a.place||999)-(b.place||999));return{id:m.id,label:m.label,day:m.day,map:m.map,done:!!m.done,rows}});
 return{matches,overall:tot.some(x=>x.played)?tot.slice().sort((a,b)=>b.total-a.total||b.kills-a.kills||b.wins-a.wins):[]}}
 
 /* ---------- auth ---------- */
@@ -146,6 +146,20 @@ if(!m)return s.status(404).json({error:'Match not found'});
 const ids=new Set((await Q('SELECT id FROM teams WHERE tournament_id=?',[t.id])).map(x=>String(x.id))),inp=q.body.results&&typeof q.body.results==='object'?q.body.results:{},res={};
 for(const k of Object.keys(inp)){if(!ids.has(k))continue;const p=int(inp[k]&&inp[k].place,0,200)||0,e=int(inp[k]&&inp[k].kills,0,999)||0;if(p||e)res[k]={place:p,kills:e}}
 m.results=res;await setJ(t,'matches',ms);ping();s.json({ok:1})}));
+/* live scoring for normal tournaments: change one team's elims/placement instantly, finish a match */
+app.post('/api/manage/tournaments/:id/matches/:mid/team',auth,A(async(q,s)=>{const t=await getS(q,s);if(!t)return;const ms=pj(t.matches,[]),m=ms.find(x=>x.id===q.params.mid);
+if(!m)return s.status(404).json({error:'Match not found'});
+const [tm]=await Q('SELECT id FROM teams WHERE id=? AND tournament_id=?',[int(q.body.team,1,1e9),t.id]);if(!tm)return s.status(404).json({error:'Team not found'});
+m.results=m.results||{};const k=String(tm.id),r={place:0,kills:0,...(m.results[k]||{})};
+if(q.body.dk!==undefined)r.kills=Math.min(999,Math.max(0,(r.kills||0)+Math.max(-5,Math.min(5,Math.trunc(+q.body.dk)||0))));
+if(q.body.kills!==undefined)r.kills=int(q.body.kills,0,999)||0;
+if(q.body.place!==undefined)r.place=int(q.body.place,0,200)||0;
+if(r.place||r.kills)m.results[k]={place:r.place||0,kills:r.kills||0};else delete m.results[k];
+await setJ(t,'matches',ms);ping();s.json({ok:1})}));
+app.post('/api/manage/tournaments/:id/matches/:mid/finish',auth,A(async(q,s)=>{const t=await getS(q,s);if(!t)return;const ms=pj(t.matches,[]),i=ms.findIndex(x=>x.id===q.params.mid);
+if(i<0)return s.status(404).json({error:'Match not found'});const done=q.body.done!==false;ms[i].done=done;await setJ(t,'matches',ms);
+const lv=pj(t.live,null);if(done&&lv&&lv.view==='match'&&(lv.match||ms[ms.length-1].id)===ms[i].id){const nx=ms.slice(i+1).find(x=>!x.done)||ms.find(x=>!x.done);await setJ(t,'live',nx?{view:'match',match:nx.id}:{view:'overall'})}
+ping();s.json({ok:1})}));
 app.delete('/api/manage/tournaments/:id/matches/:mid',auth,A(async(q,s)=>{const t=await getS(q,s);if(!t)return;
 await setJ(t,'matches',pj(t.matches,[]).filter(x=>x.id!==q.params.mid));const l=pj(t.live,null);if(l&&l.match===q.params.mid)await setJ(t,'live',null);ping();s.json({ok:1})}));
 /* what the live display shows. normal: {view:'overall'|'match'|'slots',match}. TDM: {r,m} = a bracket match, or r:null = back to the bracket */
