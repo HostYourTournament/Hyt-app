@@ -24,7 +24,7 @@ const mkCode=()=>Array.from({length:8},()=>ALPHA[crypto.randomInt(ALPHA.length)]
 `CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT UNIQUE NOT NULL COLLATE NOCASE,pass TEXT NOT NULL,expires_at INTEGER NOT NULL,suspended INTEGER DEFAULT 0,created_at INTEGER NOT NULL)`,
 `CREATE TABLE IF NOT EXISTS tournaments(id INTEGER PRIMARY KEY AUTOINCREMENT,code TEXT UNIQUE NOT NULL,host_id INTEGER NOT NULL DEFAULT 0,name TEXT NOT NULL,game TEXT,slots INTEGER NOT NULL,starts_at INTEGER,prize TEXT,info TEXT,status TEXT DEFAULT 'open',suspended INTEGER DEFAULT 0,results TEXT DEFAULT '[]',created_at INTEGER NOT NULL)`,
 `CREATE TABLE IF NOT EXISTS teams(id INTEGER PRIMARY KEY AUTOINCREMENT,tournament_id INTEGER NOT NULL,name TEXT NOT NULL,players TEXT NOT NULL,subs TEXT NOT NULL,created_at INTEGER NOT NULL)`,
-`CREATE INDEX IF NOT EXISTS ix_teams_t ON teams(tournament_id)`],'write');for(const c of ["format TEXT DEFAULT 'standard'",'bracket TEXT','scoring TEXT','matches TEXT','live TEXT','sponsor TEXT'])try{await db.execute('ALTER TABLE tournaments ADD COLUMN '+c)}catch{}})().catch(e=>{console.error('DB init failed',e);process.exit(1)});
+`CREATE INDEX IF NOT EXISTS ix_teams_t ON teams(tournament_id)`],'write');for(const c of ["format TEXT DEFAULT 'standard'",'bracket TEXT','scoring TEXT','matches TEXT','live TEXT','sponsor TEXT','display TEXT'])try{await db.execute('ALTER TABLE tournaments ADD COLUMN '+c)}catch{}})().catch(e=>{console.error('DB init failed',e);process.exit(1)});
 
 /* ---------- knockout bracket (TDM tournaments) ---------- */
 const rName=n=>n===2?'Final':n===4?'Semi-finals':n===8?'Quarter-finals':'Round of '+n;
@@ -86,7 +86,7 @@ const host=t.host_id?(await Q('SELECT expires_at,suspended FROM users WHERE id=?
 if(t.host_id&&(!host||host.suspended||host.expires_at<Date.now()))return s.status(404).json({error:'This tournament is unavailable'});
 const B=t.format==='bracket',live=pj(t.live,null),bk=pj(t.bracket,null);
 s.json({name:t.name,sponsor:t.sponsor||null,game:t.game,starts_at:t.starts_at,prize:t.prize,info:t.info,slots:t.slots,taken:n,open:t.status==='open'&&n<t.slots,results:pj(t.results,[]),format:t.format||'standard',status:t.status,
-bracket:bk&&(bk.pub||live)?bk:null,live,scoring:B?null:scOf(t),rank:B?null:rankOf(t,tm),slotTeams:(B?!bk:live&&live.view==='slots')?tm.map(x=>x.name):null})}));
+bracket:bk&&(bk.pub||live)?bk:null,live,display:pj(t.display,null),scoring:B?null:scOf(t),rank:B?null:rankOf(t,tm),slotTeams:(B?!bk:live&&live.view==='slots')?tm.map(x=>x.name):null})}));
 /* shared by public registration and host/admin registration. returns null or [status,message] */
 async function register(t,b){const name=clean(b.team,24),pl=(Array.isArray(b.players)?b.players:[]).map(x=>clean(x,24)),sb=(Array.isArray(b.subs)?b.subs:[]).map(x=>clean(x,24)).filter(Boolean);
 const solo=t.format==='bracket';if(solo){pl.length=0;pl.push(name);sb.length=0}
@@ -108,7 +108,7 @@ const getT=async(q,s)=>{const [t]=await Q('SELECT * FROM tournaments WHERE id=?'
 app.get('/api/manage/tournaments',auth,A(async(q,s)=>{const a=q.u.role==='admin';
 const ts=await Q(`SELECT t.*,u.username owner FROM tournaments t LEFT JOIN users u ON u.id=t.host_id ${a?'':'WHERE t.host_id=?'} ORDER BY t.id DESC`,a?[]:[q.u.id]);
 const teams=await Q('SELECT * FROM teams ORDER BY created_at');
-s.json(ts.map(t=>{const tm=teams.filter(x=>x.tournament_id===t.id),B=t.format==='bracket';return{...t,owner:t.host_id?t.owner:'Admin',results:pj(t.results,[]),format:t.format||'standard',bracket:pj(t.bracket,null),live:pj(t.live,null),scoring:scOf(t),matches:pj(t.matches,[]),rank:B?null:rankOf(t,tm),teams:tm.map(x=>({id:x.id,name:x.name,players:JSON.parse(x.players),subs:JSON.parse(x.subs),created_at:x.created_at}))}}))}));
+s.json(ts.map(t=>{const tm=teams.filter(x=>x.tournament_id===t.id),B=t.format==='bracket';return{...t,owner:t.host_id?t.owner:'Admin',results:pj(t.results,[]),format:t.format||'standard',bracket:pj(t.bracket,null),live:pj(t.live,null),display:pj(t.display,null),scoring:scOf(t),matches:pj(t.matches,[]),rank:B?null:rankOf(t,tm),teams:tm.map(x=>({id:x.id,name:x.name,players:JSON.parse(x.players),subs:JSON.parse(x.subs),created_at:x.created_at}))}}))}));
 app.post('/api/manage/tournaments',auth,A(async(q,s)=>{const b=q.body,name=clean(b.name,60),fmt=/^tdm/i.test(name)?'bracket':'standard',slots=int(b.slots,2,fmt==='bracket'?64:200);
 if(!name||!slots)return s.status(400).json({error:'Enter a name and slots (2-200)'});
 const hid=q.u.role==='admin'?0:q.u.id;
@@ -172,6 +172,14 @@ await setJ(t,'live',{r,m:i});ping();return s.json({ok:1})}
 if(!['overall','match','slots'].includes(b.view))return s.status(400).json({error:'Choose a view'});
 let match=null;if(b.view==='match'){match=pj(t.matches,[]).find(x=>x.id===b.match);if(!match)return s.status(400).json({error:'Create and choose a match first'});match=match.id}
 await setJ(t,'live',{view:b.view,match});ping();s.json({ok:1})}));
+
+/* ⚙ display settings: only the tournament's host or the admin can set them; every live display follows */
+const DISP={view:['auto','overall','match','slots'],show:['all','t5','t10','rest'],cols:['auto','1','2'],stats:['auto','pts'],head:['on','off']};
+app.put('/api/t/:code/display',auth,A(async(q,s)=>{const c=q.params.code.toUpperCase();
+const [t]=CODE.test(c)?await Q('SELECT id,host_id FROM tournaments WHERE code=?',[c]):[];
+if(!t||(q.u.role!=='admin'&&t.host_id!==q.u.id))return s.status(404).json({error:'Not found'});
+const d={match:clean(q.body.match,16),at:Date.now()};for(const k in DISP)d[k]=DISP[k].includes(q.body[k])?q.body[k]:DISP[k][0];
+await setJ(t,'display',d);ping();s.json({ok:1,at:d.at})}));
 
 const getB=async(q,s)=>{const t=await getT(q,s);if(!t)return null;if(t.format!=='bracket'){s.status(400).json({error:'Not a bracket tournament'});return null}return t};
 app.post('/api/manage/tournaments/:id/bracket',auth,A(async(q,s)=>{const t=await getB(q,s);if(!t)return;
