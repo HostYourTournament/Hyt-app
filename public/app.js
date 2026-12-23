@@ -136,13 +136,38 @@ let LV=null,PD=null,LK='',PR={},LS={};
 const pad=n=>String(n).padStart(2,'0');
 /* live display only: drop rounds once every match in them is decided (the final always stays) */
 function trimB(b){let s=0;while(s<b.rounds.length-1&&b.rounds[s].matches.every(m=>m.w))s++;return{...b,rounds:b.rounds.slice(s)}}
+/* display controls: they only change THIS screen, and are remembered on it */
+const LO0={view:'auto',match:'',show:'all',cols:'auto',stats:'auto',head:'on'};
+let LO={...LO0};try{LO={...LO0,...JSON.parse(localStorage.getItem('hytDisplay')||'{}'),view:'auto',match:''}}catch{}
+const pick=l=>LO.show==='t5'?l.slice(0,5):LO.show==='t10'?l.slice(0,10):LO.show==='rest'?l.slice(10):l;
+/* 2 columns: first half on the left (17 teams = 9 + 8), the rest on the right */
+const splitOn=n=>LO.cols==='2'?n>1:LO.cols==='auto'&&n>9&&innerWidth>=innerHeight;
+function cut(list,draw){if(!splitOn(list.length))return draw(list,0);const h=Math.ceil(list.length/2);return`<div class="split">${draw(list.slice(0,h),0)}${draw(list.slice(h),h)}</div>`}
+/* cols: [title, cell(row,index), class, showInTwoColumns, showInPointsOnly] */
+function table(all,cols){const list=pick(all);if(!list.length)return'<div class="empty">No teams in this range.</div>';
+const off=LO.show==='rest'?10:0,two=splitOn(list.length),c=cols.filter(x=>LO.stats==='all'?1:LO.stats==='pts'?x[4]:!(two||innerWidth<600)||x[3]);
+return cut(list,(part,at)=>`<table><thead><tr>${c.map(x=>`<th>${x[0]}</th>`).join('')}</tr></thead><tbody>${part.map((r,i)=>{const n=off+at+i;return`<tr class="p${n+1}">${c.map(x=>`<td class="${x[2]||''}">${x[1](r,n)}</td>`).join('')}</tr>`}).join('')}</tbody></table>`)}
+function livePanelDraw(){const box=$('#lctl'),t=LV&&LV();if(!box||!t)return;
+const B=t.format==='bracket',ms=(t.rank&&t.rank.matches)||[],teams=!!(t.slotTeams||t.teams||(t.rank&&t.rank.overall.length));
+const grp=(label,key,opts)=>`<div class="lg"><span>${label}</span>${opts.map(([v,n])=>`<button class="${LO[key]===v?'on':''}" data-a="lopt" data-k="${key}" data-v="${v}">${n}</button>`).join('')}</div>`;
+box.innerHTML=(B?'':grp('Screen','view',[['auto','Follow host'],['overall','Overall'],...(ms.length?[['match','Match']]:[]),...(teams?[['slots','Team list']]:[])])
++(LO.view==='match'&&ms.length?`<div class="lg"><span>Match</span><select data-lm="1">${ms.map(m=>`<option value="${esc(m.id)}" ${m.id===LO.match?'selected':''}>${esc(m.label)} · Day ${esc(m.day)}</option>`).join('')}</select></div>`:'')
++grp('Teams','show',[['all','All teams'],['t5','Top 5'],['t10','Top 10'],['rest','11 and below']])
++grp('Columns','cols',[['auto','Auto'],['1','1'],['2','2']])
++grp('Stats','stats',[['auto','Auto'],['all','All'],['pts','Points only']]))
++grp('Title','head',[['on','Show'],['off','Hide']])}
+function liveSet(k,v){LO[k]=v;if(k==='view'&&v==='match'){const t=LV(),ms=(t.rank&&t.rank.matches)||[];if(!ms.some(m=>m.id===LO.match))LO.match=ms.length?ms[ms.length-1].id:''}
+try{localStorage.setItem('hytDisplay',JSON.stringify(LO))}catch{}livePanelDraw();liveDraw(true)}
+/* buttons fade away when nobody touches the screen, so they stay off the stream */
+let idleT;function wake(){const el=$('#live');if(!el)return;el.classList.remove('idle');clearTimeout(idleT);idleT=setTimeout(()=>{const c=$('#lctl');if(c&&c.hidden)el.classList.add('idle')},3000)}
 function liveFit(){const el=$('#live')&&$('#lin'),h=$('#live');if(!el||!h)return;el.style.transform='none';
 /* a wide bracket is shrunk to the width of its frame first, so every round is visible */
 const bk=el.querySelector('.bk'),bx=el.querySelector('.lbox');if(bk&&bx){bk.style.zoom='';const cs=getComputedStyle(bx),av=bx.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),nw=bk.scrollWidth;if(nw>av)bk.style.zoom=(av/nw).toFixed(4)}
-const w=h.clientWidth,H=h.clientHeight,cw=el.scrollWidth,ch=el.scrollHeight,k=Math.min(1,w/Math.max(cw,1),H/Math.max(ch,1));el.style.transform=`translate(${Math.max(0,(w-cw*k)/2)}px,${Math.max(0,(H-ch*k)/2)}px) scale(${k})`}
+const w=h.clientWidth,H=h.clientHeight,cw=el.scrollWidth,ch=el.scrollHeight,k=Math.min(el.classList.contains('big')?4:1,w/Math.max(cw,1),H/Math.max(ch,1));el.style.transform=`translate(${Math.max(0,(w-cw*k)/2)}px,${Math.max(0,(H-ch*k)/2)}px) scale(${k})`}
 function liveOpen(get,pub){LV=get;LK='';PR={};LS={};let el=$('#live');if(!el){el=document.createElement('div');el.id='live';document.body.append(el)}
-el.className='lv';el.innerHTML=`${pub?'':'<button class="lx" data-a="lclose" title="Exit display">×</button>'}<button class="lx lf" data-a="lfs" title="Fullscreen">⛶</button><div class="lin" id="lin"></div>`;
-el.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;if(b.dataset.a==='lclose'){el.remove();LV=null}else if(!document.fullscreenElement)el.requestFullscreen&&el.requestFullscreen();else document.exitFullscreen&&document.exitFullscreen()};liveDraw(true)}
+el.className='lv';el.innerHTML=`${pub?'':'<button class="lx" data-a="lclose" title="Exit display">×</button>'}<button class="lx lf" data-a="lfs" title="Fullscreen">⛶</button><button class="lx lc" data-a="lmenu" title="Display controls">⚙</button><div class="lctl" id="lctl" hidden></div><div class="lin" id="lin"></div>`;
+el.onpointermove=el.onpointerdown=wake;el.onchange=e=>{if(e.target.dataset.lm)liveSet('match',e.target.value)};wake();
+el.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;if(b.dataset.a==='lmenu'){const c=$('#lctl');c.hidden=!c.hidden;if(!c.hidden)livePanelDraw();wake()}else if(b.dataset.a==='lopt')liveSet(b.dataset.k,b.dataset.v);else if(b.dataset.a==='lclose'){el.remove();LV=null}else if(!document.fullscreenElement)el.requestFullscreen&&el.requestFullscreen();else document.exitFullscreen&&document.exitFullscreen()};liveDraw(true)}
 /* TDM match centre: big scoreboard for one bracket match */
 function matchCenter(b,lv,t){const rd=b.rounds[lv.r],m=rd.matches[lv.m],sa=m.sa||0,sb=m.sb||0,done=!!m.w,fin=lv.r===b.rounds.length-1,lead=sa>sb?'a':sb>sa?'b':'';
 const key=lv.r+'-'+lv.m,hit=LS.key===key?{a:LS.sa!==sa,b:LS.sb!==sb}:{};LS={key,sa,sb};
@@ -156,19 +181,24 @@ if(B){count=t.slots+' PLAYERS';const mm=b&&lv&&lv.r!=null&&b.rounds[lv.r]&&b.rou
 if(mm&&mm.a&&mm.b){const c=matchCenter(b,lv,t);stage=c.stage;body=c.html;sub='LIVE MATCH CENTER';if(c.done)tag='■ FULL TIME'}
 else if(b){const cur=b.rounds.find(r=>r.matches.some(m=>!m.w&&m.a&&m.b&&m.a!=='BYE'&&m.b!=='BYE')),f=b.rounds[b.rounds.length-1].matches[0];stage=f.w?'CHAMPION · '+(f.w==='a'?f.a:f.b):(cur?cur.name:'KNOCKOUT');body=wcHtml(t.full?b:trimB(b),null,t.prize)}
 else{stage='REGISTRATION OPEN';body=wcHtml(skel({slots:t.slots,taken:t.taken??(t.teams?t.teams.length:0),names:t.slotTeams||(t.teams||[]).map(x=>x.name)}),null,t.prize)}}
-else{const R=t.rank||{overall:[],matches:[]},vw=(lv&&lv.view)||'overall',head=h=>`<thead><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr></thead>`;
-if(vw==='slots'){const nm=t.slotTeams||(t.teams||[]).map(x=>x.name);stage='TEAM SLOTS';count=nm.length+' / '+t.slots+' TEAMS';sub='TEAM SLOTS';body=nm.length?`<div class="lslots">${nm.map((n,i)=>`<div class="ls"><b>${pad(i+1)}</b><span>${esc(n)}</span></div>`).join('')}</div>`:empty('No teams registered yet.')}
-else if(vw==='match'&&R.matches.length){const m=R.matches.find(x=>x.id===(lv&&lv.match))||R.matches[R.matches.length-1];stage=(m.label+(m.day?' · DAY '+m.day:'')+(m.map?' · '+m.map:'')).toUpperCase();count=m.rows.length+' TEAMS';sub='MATCH RESULTS';tag=m.done?'FINAL RESULTS':'● LIVE';
-body=m.rows.length?`<table>${head(['Rank','Team','Place','Elims','Place pts','Points'])}<tbody>${m.rows.map((r,i)=>`<tr><td class="lr">${pad(i+1)}</td><td class="lt">${esc(r.team)}${r.place===1?' <i class="wtag">WINNER</i>':''}</td><td>${r.place||'—'}</td><td>${r.kills}</td><td>${r.pp}</td><td class="lp">${r.pts}</td></tr>`).join('')}</tbody></table>`:empty('No results entered for this match yet.')}
-else if(R.overall.length){const ord=R.overall.map(x=>x.team),ck=ord.join('|');if(PR.ck!==ck){PR.prev=PR.cur||null;PR.cur=Object.fromEntries(ord.map((n,i)=>[n,i]));PR.ck=ck}
+else{const R=t.rank||{overall:[],matches:[]},auto=LO.view==='auto',vw=auto?((lv&&lv.view)||'overall'):LO.view,want=auto?lv&&lv.match:LO.match;
+const rk=['Rank',(r,i)=>pad(i+1),'lr',1,1],tm=['Team',r=>esc(r.team),'lt',1,1],el=['Elims',r=>r.kills,'',1,0],pp=['Place pts',r=>r.pp,'',0,0];
+if(vw==='slots'){const nm=t.slotTeams||(t.teams?t.teams.map(x=>x.name):R.overall.map(x=>x.team)),list=pick(nm),off=LO.show==='rest'?10:0;stage='TEAM SLOTS';count=nm.length+' / '+t.slots+' TEAMS';sub='TEAM SLOTS';
+body=list.length?cut(list,(part,at)=>`<div class="lslots">${part.map((n,i)=>`<div class="ls"><b>${pad(off+at+i+1)}</b><span>${esc(n)}</span></div>`).join('')}</div>`):empty('No teams to show yet.')}
+else if(vw==='match'&&R.matches.length){const m=R.matches.find(x=>x.id===want)||R.matches[R.matches.length-1];stage=(m.label+(m.day?' · DAY '+m.day:'')+(m.map?' · '+m.map:'')).toUpperCase();count=m.rows.length+' TEAMS';sub='MATCH RESULTS';tag=m.done?'FINAL RESULTS':'● LIVE';
+body=m.rows.length?table(m.rows,[rk,['Team',r=>esc(r.team)+(r.place===1?' <i class="wtag">WINNER</i>':''),'lt',1,1],['Place',r=>r.place||'—','',1,0],el,pp,['Points',r=>r.pts,'lp',1,1]]):empty('No results entered for this match yet.')}
+else if(R.overall.length){const names=R.overall.map(x=>x.team),ck=names.join('|');if(PR.ck!==ck){PR.prev=PR.cur||null;PR.cur=Object.fromEntries(names.map((n,i)=>[n,i]));PR.ck=ck}
 const mv=n=>{if(!PR.prev||PR.prev[n]==null)return'';const d=PR.prev[n]-PR.cur[n];return d>0?`<i class="mvu">▲${d}</i>`:d<0?`<i class="mvd">▼${-d}</i>`:''};
 stage='OVERALL STANDINGS · '+R.matches.length+' MATCH'+(R.matches.length===1?'':'ES');count=R.overall.length+' TEAMS';
-body=`<table>${head(['Rank','Team','Played','Wins','Elims','Place pts','Total'])}<tbody>${R.overall.map((r,i)=>`<tr><td class="lr">${pad(i+1)}${mv(r.team)}</td><td class="lt">${esc(r.team)}</td><td>${r.played}</td><td>${r.wins}</td><td>${r.kills}</td><td>${r.pp}</td><td class="lp">${r.total}</td></tr>`).join('')}</tbody></table>`}
-else if(t.results&&t.results.length){stage='OFFICIAL RESULTS';count=t.results.length+' TEAMS';body=`<table>${head(['Rank','Team','Kills','Points'])}<tbody>${t.results.map((r,i)=>`<tr><td class="lr">${pad(i+1)}</td><td class="lt">${esc(r.team)}</td><td>${r.kills}</td><td class="lp">${r.points}</td></tr>`).join('')}</tbody></table>`}
+body=table(R.overall,[['Rank',(r,i)=>pad(i+1)+mv(r.team),'lr',1,1],tm,['Played',r=>r.played,'',0,0],['Wins',r=>r.wins,'',1,0],el,pp,['Total',r=>r.total,'lp',1,1]])}
+else if(t.results&&t.results.length){stage='OFFICIAL RESULTS';count=t.results.length+' TEAMS';body=table(t.results,[rk,tm,el,['Points',r=>r.points,'lp',1,1]])}
 else{stage='STANDINGS';count=(t.taken??(t.teams?t.teams.length:0))+' TEAMS';body=empty('Standings will appear once matches are played.')}}
+/* on wide screens, standings are drawn at a fixed width and then enlarged to fill the screen */
+const lin=$('#lin'),big=!B&&innerWidth>=innerHeight;lin.classList.toggle('big',big);lin.classList.toggle('two',body.includes('class="split"'));lin.classList.toggle('nohead',LO.head==='off');
+lin.style.width=big?(body.includes('class="split"')?'1280px':'960px'):'';
 $('#lin').innerHTML=`<div class="ltop"><div class="lbrand">HOST<span>YOUR</span>TOURNAMENT</div><div class="llive">${tag}</div></div><div class="lhero"><div class="eb">${esc((t.game||'OFFICIAL TOURNAMENT').toUpperCase())}</div><h1>${esc(t.name)}</h1><p>${sub}</p>${t.sponsor?`<div class="lspons">SPONSORED BY <b>${esc(t.sponsor)}</b></div>`:''}</div><div class="lbar"><span>${esc(stage.toUpperCase())}</span><span>${count}</span></div><div class="lbox">${body}</div><div class="lfoot"><span>${esc(fmt(t.starts_at).toUpperCase())}</span><span>POWERED BY HOSTYOURTOURNAMENT</span></div>`;
 requestAnimationFrame(()=>requestAnimationFrame(liveFit))}
-window.addEventListener('resize',liveFit);
+window.addEventListener('resize',()=>liveDraw(true));
 function hostsView(now){return`<div class="card"><h2>Add a host login</h2><p>Create credentials and choose how long they stay valid.</p><form id="hf" class="stack"><div class="g2"><input name="u" placeholder="Username" maxlength="30" autocomplete="off" required><input name="p" placeholder="Password (6+ chars)" maxlength="100" autocomplete="off" required></div><div class="row"><select name="d"><option value="7">Valid 7 days</option><option value="30" selected>Valid 30 days</option><option value="90">Valid 90 days</option><option value="365">Valid 1 year</option></select><button>Create login</button></div></form></div>
 ${S.hosts.length?S.hosts.map(h=>{const ex=h.expires_at<now,left=Math.ceil((h.expires_at-now)/864e5);return`<div class="card"><div class="th" style="cursor:default"><div><h3>${esc(h.username)} ${h.suspended?'<span class="badge r">SUSPENDED</span>':ex?'<span class="badge r">EXPIRED</span>':'<span class="badge">ACTIVE</span>'}</h3><small>${ex?'Expired '+esc(fmt(h.expires_at)):left+' day'+(left===1?'':'s')+' left · until '+esc(fmt(h.expires_at))} · ${h.tournaments} tournament${h.tournaments===1?'':'s'}</small></div></div><div class="acts" style="margin:14px 0 0"><select data-days="${h.id}" style="width:auto"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">1 year</option></select><button class="sm gold" data-a="renew" data-id="${h.id}">${ex?'Renew':'Extend'}</button>${ex?'':`<button class="sm sec" data-a="hsusp" data-id="${h.id}" data-v="${h.suspended?0:1}">${h.suspended?'Unsuspend':'Suspend'}</button>`}<button class="sm dng" data-a="hdel" data-id="${h.id}" data-n="${esc(h.username)}">Delete permanently</button></div></div>`}).join(''):'<div class="card empty">No hosts yet. Create the first login above.</div>'}`}
 
