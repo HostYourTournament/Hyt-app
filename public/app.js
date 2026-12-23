@@ -145,26 +145,30 @@ const splitOn=n=>LO.cols==='2'?n>1:LO.cols==='auto'&&n>9&&innerWidth>=innerHeigh
 function cut(list,draw){if(!splitOn(list.length))return draw(list,0);const h=Math.ceil(list.length/2);return`<div class="split">${draw(list.slice(0,h),0)}${draw(list.slice(h),h)}</div>`}
 /* cols: [title, cell(row,index), class, showInTwoColumns, showInPointsOnly] */
 function table(all,cols){const list=pick(all);if(!list.length)return'<div class="empty">No teams in this range.</div>';
-const off=LO.show==='rest'?10:0,two=splitOn(list.length),c=cols.filter(x=>LO.stats==='all'?1:LO.stats==='pts'?x[4]:!(two||innerWidth<600)||x[3]);
-return cut(list,(part,at)=>`<table><thead><tr>${c.map(x=>`<th>${x[0]}</th>`).join('')}</tr></thead><tbody>${part.map((r,i)=>{const n=off+at+i;return`<tr class="p${n+1}">${c.map(x=>`<td class="${x[2]||''}">${x[1](r,n)}</td>`).join('')}</tr>`}).join('')}</tbody></table>`)}
+const off=LO.show==='rest'?10:0,two=splitOn(list.length),c=cols.filter(x=>LO.stats==='all'?1:LO.stats==='pts'?x[4]:innerWidth>=600||x[3]),short={Played:'Pld',Wins:'Win',Elims:'Elim','Place pts':'Pts',Points:'Total'};
+return cut(list,(part,at)=>`<table><thead><tr>${c.map(x=>`<th>${two&&short[x[0]]||x[0]}</th>`).join('')}</tr></thead><tbody>${part.map((r,i)=>{const n=off+at+i;return`<tr class="p${n+1}">${c.map(x=>`<td class="${x[2]||''}">${x[1](r,n)}</td>`).join('')}</tr>`}).join('')}</tbody></table>`)}
+/* the host's choices are sent to the server so that every display follows them */
+let LAT=0,LCODE='',LQ=Promise.resolve(),lwarned=false;
+function follow(d){if(!d||!(d.at>LAT))return;LAT=d.at;for(const k in LO0)if(typeof d[k]==='string')LO[k]=d[k];livePanelDraw()}
+function share(){const body={...LO},code=LCODE;LQ=LQ.then(async()=>{try{const r=await api('/t/'+code+'/display','PUT',body);LAT=Math.max(LAT,r.at);lwarned=false}catch(x){if(!lwarned){lwarned=true;toast([401,403,404].includes(x.status)?'Changed on this screen only. Sign in as host to change all screens.':'Could not update other screens. Try again.',1)}}})}
 function livePanelDraw(){const box=$('#lctl'),t=LV&&LV();if(!box||!t)return;
 const B=t.format==='bracket',ms=(t.rank&&t.rank.matches)||[],teams=!!(t.slotTeams||t.teams||(t.rank&&t.rank.overall.length));
 const grp=(label,key,opts)=>`<div class="lg"><span>${label}</span>${opts.map(([v,n])=>`<button class="${LO[key]===v?'on':''}" data-a="lopt" data-k="${key}" data-v="${v}">${n}</button>`).join('')}</div>`;
-box.innerHTML=(B?'':grp('Screen','view',[['auto','Follow host'],['overall','Overall'],...(ms.length?[['match','Match']]:[]),...(teams?[['slots','Team list']]:[])])
+box.innerHTML=(B?'':grp('Screen','view',[['auto','Auto'],['overall','Overall'],...(ms.length?[['match','Match']]:[]),...(teams?[['slots','Team list']]:[])])
 +(LO.view==='match'&&ms.length?`<div class="lg"><span>Match</span><select data-lm="1">${ms.map(m=>`<option value="${esc(m.id)}" ${m.id===LO.match?'selected':''}>${esc(m.label)} · Day ${esc(m.day)}</option>`).join('')}</select></div>`:'')
 +grp('Teams','show',[['all','All teams'],['t5','Top 5'],['t10','Top 10'],['rest','11 and below']])
 +grp('Columns','cols',[['auto','Auto'],['1','1'],['2','2']])
-+grp('Stats','stats',[['auto','Auto'],['all','All'],['pts','Points only']]))
++grp('Stats','stats',[['auto','All'],['pts','Points only']]))
 +grp('Title','head',[['on','Show'],['off','Hide']])}
 function liveSet(k,v){LO[k]=v;if(k==='view'&&v==='match'){const t=LV(),ms=(t.rank&&t.rank.matches)||[];if(!ms.some(m=>m.id===LO.match))LO.match=ms.length?ms[ms.length-1].id:''}
-try{localStorage.setItem('hytDisplay',JSON.stringify(LO))}catch{}livePanelDraw();liveDraw(true)}
+try{localStorage.setItem('hytDisplay',JSON.stringify(LO))}catch{}livePanelDraw();liveDraw(true);share()}
 /* buttons fade away when nobody touches the screen, so they stay off the stream */
 let idleT;function wake(){const el=$('#live');if(!el)return;el.classList.remove('idle');clearTimeout(idleT);idleT=setTimeout(()=>{const c=$('#lctl');if(c&&c.hidden)el.classList.add('idle')},3000)}
 function liveFit(){const el=$('#live')&&$('#lin'),h=$('#live');if(!el||!h)return;el.style.transform='none';
 /* a wide bracket is shrunk to the width of its frame first, so every round is visible */
 const bk=el.querySelector('.bk'),bx=el.querySelector('.lbox');if(bk&&bx){bk.style.zoom='';const cs=getComputedStyle(bx),av=bx.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),nw=bk.scrollWidth;if(nw>av)bk.style.zoom=(av/nw).toFixed(4)}
 const w=h.clientWidth,H=h.clientHeight,cw=el.scrollWidth,ch=el.scrollHeight,k=Math.min(el.classList.contains('big')?4:1,w/Math.max(cw,1),H/Math.max(ch,1));el.style.transform=`translate(${Math.max(0,(w-cw*k)/2)}px,${Math.max(0,(H-ch*k)/2)}px) scale(${k})`}
-function liveOpen(get,pub){LV=get;LK='';PR={};LS={};let el=$('#live');if(!el){el=document.createElement('div');el.id='live';document.body.append(el)}
+function liveOpen(get,pub){LV=get;LK='';PR={};LS={};LAT=0;lwarned=false;LCODE=(get()&&get().code)||(new URLSearchParams(location.search).get('live')||'').toUpperCase();let el=$('#live');if(!el){el=document.createElement('div');el.id='live';document.body.append(el)}
 el.className='lv';el.innerHTML=`${pub?'':'<button class="lx" data-a="lclose" title="Exit display">×</button>'}<button class="lx lf" data-a="lfs" title="Fullscreen">⛶</button><button class="lx lc" data-a="lmenu" title="Display controls">⚙</button><div class="lctl" id="lctl" hidden></div><div class="lin" id="lin"></div>`;
 el.onpointermove=el.onpointerdown=wake;el.onchange=e=>{if(e.target.dataset.lm)liveSet('match',e.target.value)};wake();
 el.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;if(b.dataset.a==='lmenu'){const c=$('#lctl');c.hidden=!c.hidden;if(!c.hidden)livePanelDraw();wake()}else if(b.dataset.a==='lopt')liveSet(b.dataset.k,b.dataset.v);else if(b.dataset.a==='lclose'){el.remove();LV=null}else if(!document.fullscreenElement)el.requestFullscreen&&el.requestFullscreen();else document.exitFullscreen&&document.exitFullscreen()};liveDraw(true)}
@@ -175,7 +179,7 @@ const side=k=>{const w=done&&m.w===k;return`<div class="mt ${k} ${lead===k&&!don
 const diff=Math.abs(sa-sb),path=b.rounds.map((r,i)=>`<span class="${i===lv.r?'on':i<lv.r?'dn':''}">${esc(r.name)}</span>`).join('');
 const others=rd.matches.map((x,i)=>[x,i]).filter(([x,i])=>i!==lv.m&&x.a&&x.b).map(([x])=>`<div class="mk"><span>${esc(x.a)}</span><b>${x.a==='BYE'||x.b==='BYE'?'BYE':(x.w||x.sa||x.sb)?(x.sa||0)+' – '+(x.sb||0):'vs'}</b><span>${esc(x.b)}</span></div>`).join('');
 return{done,stage:(fin?'GRAND FINAL':rd.name.toUpperCase()+' · MATCH '+(lv.m+1)),html:`<div class="mc">${side('a')}<div class="mvs"><b>VS</b><small>${done?'FULL TIME':diff?'+'+diff+' LEAD':'ALL SQUARE'}</small></div>${side('b')}</div><div class="mpath">${path}</div>${others?`<div class="mlab">OTHER MATCHES · ${esc(rd.name.toUpperCase())}</div><div class="mtick">${others}</div>`:''}`}}
-function liveDraw(force){const t=LV&&LV();if(!t||!$('#lin'))return;const sig=JSON.stringify(t);if(sig===LK&&!force)return;LK=sig;
+function liveDraw(force){const t=LV&&LV();if(!t||!$('#lin'))return;follow(t.display);const sig=JSON.stringify(t);if(sig===LK&&!force)return;LK=sig;
 const B=t.format==='bracket',b=t.bracket,lv=t.live,empty=m=>`<div class="empty">${m}</div>`;let stage='LIVE',count='',body='',tag='● LIVE',sub=B?'KNOCKOUT BRACKET':'OFFICIAL STANDINGS';
 if(B){count=t.slots+' PLAYERS';const mm=b&&lv&&lv.r!=null&&b.rounds[lv.r]&&b.rounds[lv.r].matches[lv.m];
 if(mm&&mm.a&&mm.b){const c=matchCenter(b,lv,t);stage=c.stage;body=c.html;sub='LIVE MATCH CENTER';if(c.done)tag='■ FULL TIME'}
@@ -185,8 +189,8 @@ else{const R=t.rank||{overall:[],matches:[]},auto=LO.view==='auto',vw=auto?((lv&
 const rk=['Rank',(r,i)=>pad(i+1),'lr',1,1],tm=['Team',r=>esc(r.team),'lt',1,1],el=['Elims',r=>r.kills,'',1,0],pp=['Place pts',r=>r.pp,'',0,0];
 if(vw==='slots'){const nm=t.slotTeams||(t.teams?t.teams.map(x=>x.name):R.overall.map(x=>x.team)),list=pick(nm),off=LO.show==='rest'?10:0;stage='TEAM SLOTS';count=nm.length+' / '+t.slots+' TEAMS';sub='TEAM SLOTS';
 body=list.length?cut(list,(part,at)=>`<div class="lslots">${part.map((n,i)=>`<div class="ls"><b>${pad(off+at+i+1)}</b><span>${esc(n)}</span></div>`).join('')}</div>`):empty('No teams to show yet.')}
-else if(vw==='match'&&R.matches.length){const m=R.matches.find(x=>x.id===want)||R.matches[R.matches.length-1];stage=(m.label+(m.day?' · DAY '+m.day:'')+(m.map?' · '+m.map:'')).toUpperCase();count=m.rows.length+' TEAMS';sub='MATCH RESULTS';tag=m.done?'FINAL RESULTS':'● LIVE';
-body=m.rows.length?table(m.rows,[rk,['Team',r=>esc(r.team)+(r.place===1?' <i class="wtag">WINNER</i>':''),'lt',1,1],['Place',r=>r.place||'—','',1,0],el,pp,['Points',r=>r.pts,'lp',1,1]]):empty('No results entered for this match yet.')}
+else if(vw==='match'&&R.matches.length){const m=R.matches.find(x=>x.id===want)||R.matches[R.matches.length-1];stage=(m.label+(m.day?' · DAY '+m.day:'')+(m.map?' · '+m.map:'')).toUpperCase();const rows=[...m.rows,...(R.overall.length?R.overall.map(x=>x.team):(t.teams||[]).map(x=>x.name)).filter(n=>!m.rows.some(r=>r.team===n)).map(n=>({team:n,place:0,kills:0,pp:0,pts:0}))];count=rows.length+' TEAMS';sub='MATCH RESULTS';tag=m.done?'FINAL RESULTS':'● LIVE';
+body=rows.length?table(rows,[rk,['Team',r=>esc(r.team)+(r.place===1?' <i class="wtag">WINNER</i>':''),'lt',1,1],['Place',r=>r.place||'—','',1,0],el,pp,['Points',r=>r.pts,'lp',1,1]]):empty('No results entered for this match yet.')}
 else if(R.overall.length){const names=R.overall.map(x=>x.team),ck=names.join('|');if(PR.ck!==ck){PR.prev=PR.cur||null;PR.cur=Object.fromEntries(names.map((n,i)=>[n,i]));PR.ck=ck}
 const mv=n=>{if(!PR.prev||PR.prev[n]==null)return'';const d=PR.prev[n]-PR.cur[n];return d>0?`<i class="mvu">▲${d}</i>`:d<0?`<i class="mvd">▼${-d}</i>`:''};
 stage='OVERALL STANDINGS · '+R.matches.length+' MATCH'+(R.matches.length===1?'':'ES');count=R.overall.length+' TEAMS';
@@ -195,7 +199,7 @@ else if(t.results&&t.results.length){stage='OFFICIAL RESULTS';count=t.results.le
 else{stage='STANDINGS';count=(t.taken??(t.teams?t.teams.length:0))+' TEAMS';body=empty('Standings will appear once matches are played.')}}
 /* on wide screens, standings are drawn at a fixed width and then enlarged to fill the screen */
 const lin=$('#lin'),big=!B&&innerWidth>=innerHeight;lin.classList.toggle('big',big);lin.classList.toggle('two',body.includes('class="split"'));lin.classList.toggle('nohead',LO.head==='off');
-lin.style.width=big?(body.includes('class="split"')?'1280px':'960px'):'';
+lin.style.width=big?(body.includes('class="split"')?'1440px':'960px'):'';
 $('#lin').innerHTML=`<div class="ltop"><div class="lbrand">HOST<span>YOUR</span>TOURNAMENT</div><div class="llive">${tag}</div></div><div class="lhero"><div class="eb">${esc((t.game||'OFFICIAL TOURNAMENT').toUpperCase())}</div><h1>${esc(t.name)}</h1><p>${sub}</p>${t.sponsor?`<div class="lspons">SPONSORED BY <b>${esc(t.sponsor)}</b></div>`:''}</div><div class="lbar"><span>${esc(stage.toUpperCase())}</span><span>${count}</span></div><div class="lbox">${body}</div><div class="lfoot"><span>${esc(fmt(t.starts_at).toUpperCase())}</span><span>POWERED BY HOSTYOURTOURNAMENT</span></div>`;
 requestAnimationFrame(()=>requestAnimationFrame(liveFit))}
 window.addEventListener('resize',()=>liveDraw(true));
