@@ -7,7 +7,7 @@ const PROD=process.env.NODE_ENV==='production',DAY=864e5;
 const app=express();app.set('trust proxy',1);app.disable('x-powered-by');
 app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'"],styleSrcAttr:["'unsafe-inline'"],imgSrc:["'self'","data:"],connectSrc:["'self'"],frameAncestors:["'none'"],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"]}}}));
 app.use(express.json({limit:'64kb'}));app.use(cp());
-app.use('/api',rl({windowMs:60000,limit:1200,standardHeaders:true,legacyHeaders:false,skip:q=>q.method==='GET'&&(/^\/t\//.test(q.path)||q.path==='/stream')}));
+app.use('/api',rl({windowMs:60000,limit:150,standardHeaders:true,legacyHeaders:false}));
 app.use('/api',(q,s,n)=>{s.set('Cache-Control','no-store');n()});
 app.use('/api',(q,s,n)=>{if(q.method!=='GET'&&q.get('x-hyt')!=='1')return s.status(403).json({error:'Blocked'});n()});
 const A=(f)=>(q,s,n)=>f(q,s,n).catch(e=>{console.error(e);s.status(500).json({error:'Server error'})});
@@ -42,12 +42,12 @@ const num=(v,a,b)=>{v=Number(v);return v===v&&v>=a&&v<=b?Math.round(v*100)/100:n
 const r2=x=>Math.round(x*100)/100;
 const mkId=()=>crypto.randomBytes(4).toString('hex');
 function rankOf(t,teams){const sc=scOf(t),ms=pj(t.matches,[]),tot=teams.map(x=>({team:x.name,played:0,wins:0,kills:0,pp:0,kp:0,total:0}));
-const matches=ms.map(m=>{const rows=[];teams.forEach((x,i)=>{const r=m.results&&m.results[x.id];if(!r||(!r.place&&!r.kills)){rows.push({team:x.name,place:0,kills:0,pp:0,kp:0,pts:0});return}
+const matches=ms.map(m=>{const rows=[];teams.forEach((x,i)=>{const r=m.results&&m.results[x.id];if(!r||(!r.place&&!r.kills))return;
 const pp=r.place>0?(sc.placement[r.place-1]||0):0,kp=r2((r.kills||0)*sc.kill),T=tot[i];
 rows.push({team:x.name,place:r.place||0,kills:r.kills||0,pp,kp,pts:r2(pp+kp)});
 T.played++;T.kills+=r.kills||0;T.pp=r2(T.pp+pp);T.kp=r2(T.kp+kp);T.total=r2(T.total+pp+kp);if(r.place===1)T.wins++});
 rows.sort((a,b)=>b.pts-a.pts||b.kills-a.kills||(a.place||999)-(b.place||999));return{id:m.id,label:m.label,day:m.day,map:m.map,done:!!m.done,rows}});
-return{matches,overall:tot.some(x=>x.played)?tot.slice().sort((a,b)=>b.total-a.total||String(a.team).localeCompare(String(b.team),undefined,{sensitivity:'base',numeric:true})):[]}}
+return{matches,overall:tot.some(x=>x.played)?tot.slice().sort((a,b)=>b.total-a.total||b.kills-a.kills||b.wins-a.wins):[]}}
 
 /* ---------- auth ---------- */
 const cookieOpts={httpOnly:true,sameSite:'strict',secure:PROD,maxAge:12*3600e3,path:'/'};
@@ -60,7 +60,7 @@ if(u.expires_at<Date.now())return s.status(403).json({expired:true,error:'Upgrad
 q.u={role:'host',id:u.id,name:u.username};n()});
 const adminOnly=(q,s,n)=>q.u.role==='admin'?n():s.status(403).json({error:'Admins only'});
 
-app.post('/api/login',rl({windowMs:15*60e3,limit:20,skipSuccessfulRequests:true,message:{error:'Too many attempts. Try again later.'}}),A(async(q,s)=>{
+app.post('/api/login',rl({windowMs:15*60e3,limit:12,message:{error:'Too many attempts. Try again later.'}}),A(async(q,s)=>{
 const un=clean(q.body.username,40),pw=typeof q.body.password==='string'?q.body.password.slice(0,100):'';
 if(!un||!pw)return s.status(400).json({error:'Enter your username and password'});
 const sign=o=>s.cookie('s',jwt.sign(o,SECRET,{expiresIn:'12h'}),cookieOpts);
@@ -158,7 +158,7 @@ if(r.place||r.kills)m.results[k]={place:r.place||0,kills:r.kills||0};else delete
 await setJ(t,'matches',ms);ping();s.json({ok:1})}));
 app.post('/api/manage/tournaments/:id/matches/:mid/finish',auth,A(async(q,s)=>{const t=await getS(q,s);if(!t)return;const ms=pj(t.matches,[]),i=ms.findIndex(x=>x.id===q.params.mid);
 if(i<0)return s.status(404).json({error:'Match not found'});const done=q.body.done!==false;ms[i].done=done;await setJ(t,'matches',ms);
-const lv=pj(t.live,null);if(done&&lv&&lv.view==='match'&&(lv.match||ms[ms.length-1].id)===ms[i].id){const nx=ms.slice(i+1).find(x=>!x.done)||ms.find(x=>!x.done);await setJ(t,'live',nx?{...lv,view:'match',match:nx.id}:{...lv,view:'overall',match:null})}
+const lv=pj(t.live,null);if(done&&lv&&lv.view==='match'&&(lv.match||ms[ms.length-1].id)===ms[i].id){const nx=ms.slice(i+1).find(x=>!x.done)||ms.find(x=>!x.done);await setJ(t,'live',nx?{view:'match',match:nx.id}:{view:'overall'})}
 ping();s.json({ok:1})}));
 app.delete('/api/manage/tournaments/:id/matches/:mid',auth,A(async(q,s)=>{const t=await getS(q,s);if(!t)return;
 await setJ(t,'matches',pj(t.matches,[]).filter(x=>x.id!==q.params.mid));const l=pj(t.live,null);if(l&&l.match===q.params.mid)await setJ(t,'live',null);ping();s.json({ok:1})}));
@@ -171,7 +171,7 @@ if(!m||!m.a||!m.b||m.a==='BYE'||m.b==='BYE')return s.status(400).json({error:'Ma
 await setJ(t,'live',{r,m:i});ping();return s.json({ok:1})}
 if(!['overall','match','slots'].includes(b.view))return s.status(400).json({error:'Choose a view'});
 let match=null;if(b.view==='match'){match=pj(t.matches,[]).find(x=>x.id===b.match);if(!match)return s.status(400).json({error:'Create and choose a match first'});match=match.id}
-await setJ(t,'live',{view:b.view,match,limit:int(b.limit,0,100)||0,cols:[1,2].includes(+b.cols)?+b.cols:0});ping();s.json({ok:1})}));
+await setJ(t,'live',{view:b.view,match});ping();s.json({ok:1})}));
 
 const getB=async(q,s)=>{const t=await getT(q,s);if(!t)return null;if(t.format!=='bracket'){s.status(400).json({error:'Not a bracket tournament'});return null}return t};
 app.post('/api/manage/tournaments/:id/bracket',auth,A(async(q,s)=>{const t=await getB(q,s);if(!t)return;
