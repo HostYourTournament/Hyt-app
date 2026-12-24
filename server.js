@@ -7,7 +7,7 @@ const PROD=process.env.NODE_ENV==='production',DAY=864e5;
 const app=express();app.set('trust proxy',1);app.disable('x-powered-by');
 app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'"],styleSrcAttr:["'unsafe-inline'"],imgSrc:["'self'","data:"],connectSrc:["'self'"],frameAncestors:["'none'"],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"]}}}));
 app.use(express.json({limit:'64kb'}));app.use(cp());
-app.use('/api',rl({windowMs:60000,limit:150,standardHeaders:true,legacyHeaders:false}));
+app.use('/api',rl({windowMs:60000,limit:1200,standardHeaders:true,legacyHeaders:false,skip:q=>q.method==='GET'&&(/^\/t\//.test(q.path)||q.path==='/stream')}));
 app.use('/api',(q,s,n)=>{s.set('Cache-Control','no-store');n()});
 app.use('/api',(q,s,n)=>{if(q.method!=='GET'&&q.get('x-hyt')!=='1')return s.status(403).json({error:'Blocked'});n()});
 const A=(f)=>(q,s,n)=>f(q,s,n).catch(e=>{console.error(e);s.status(500).json({error:'Server error'})});
@@ -60,7 +60,7 @@ if(u.expires_at<Date.now())return s.status(403).json({expired:true,error:'Upgrad
 q.u={role:'host',id:u.id,name:u.username};n()});
 const adminOnly=(q,s,n)=>q.u.role==='admin'?n():s.status(403).json({error:'Admins only'});
 
-app.post('/api/login',rl({windowMs:15*60e3,limit:12,message:{error:'Too many attempts. Try again later.'}}),A(async(q,s)=>{
+app.post('/api/login',rl({windowMs:15*60e3,limit:20,skipSuccessfulRequests:true,message:{error:'Too many attempts. Try again later.'}}),A(async(q,s)=>{
 const un=clean(q.body.username,40),pw=typeof q.body.password==='string'?q.body.password.slice(0,100):'';
 if(!un||!pw)return s.status(400).json({error:'Enter your username and password'});
 const sign=o=>s.cookie('s',jwt.sign(o,SECRET,{expiresIn:'12h'}),cookieOpts);
