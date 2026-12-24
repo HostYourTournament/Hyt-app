@@ -149,7 +149,9 @@ const bk=el.querySelector('.bk'),bx=el.querySelector('.lbox');if(bk&&bx){bk.styl
 const w=h.clientWidth,H=h.clientHeight,cw=el.scrollWidth,ch=el.scrollHeight,k=Math.min(1,w/Math.max(cw,1),H/Math.max(ch,1));el.style.transform=`translate(${Math.max(0,(w-cw*k)/2)}px,${Math.max(0,(H-ch*k)/2)}px) scale(${k})`}
 function liveOpen(get,pub){LV=get;LK='';PR={};LS={};let el=$('#live');if(!el){el=document.createElement('div');el.id='live';document.body.append(el)}
 el.className='lv';el.innerHTML=`${pub?'':'<button class="lx" data-a="lclose" title="Exit display">×</button>'}<button class="lx lf" data-a="lfs" title="Fullscreen">⛶</button><div class="lin" id="lin"></div>`;
-el.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;if(b.dataset.a==='lclose'){el.remove();LV=null}else if(!document.fullscreenElement)el.requestFullscreen&&el.requestFullscreen();else document.exitFullscreen&&document.exitFullscreen()};liveDraw(true)}
+el.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;if(b.dataset.a==='lclose'){el.remove();LV=null}else if(!document.fullscreenElement)el.requestFullscreen&&el.requestFullscreen();else document.exitFullscreen&&document.exitFullscreen()};
+/* fade the fullscreen and exit buttons after 3 seconds; a tap or mouse move brings them back */
+const wake=()=>{el.classList.remove('idle');clearTimeout(el.idle);el.idle=setTimeout(()=>el.classList.add('idle'),3000)};el.onpointermove=el.onpointerdown=wake;wake();liveDraw(true)}
 /* TDM match centre: big scoreboard for one bracket match */
 function matchCenter(b,lv,t){const rd=b.rounds[lv.r],m=rd.matches[lv.m],sa=m.sa||0,sb=m.sb||0,done=!!m.w,fin=lv.r===b.rounds.length-1,lead=sa>sb?'a':sb>sa?'b':'';
 const key=lv.r+'-'+lv.m,hit=LS.key===key?{a:LS.sa!==sa,b:LS.sb!==sb}:{};LS={key,sa,sb};
