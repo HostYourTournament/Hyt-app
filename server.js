@@ -7,7 +7,7 @@ const PROD=process.env.NODE_ENV==='production',DAY=864e5;
 const app=express();app.set('trust proxy',1);app.disable('x-powered-by');
 app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'"],styleSrcAttr:["'unsafe-inline'"],imgSrc:["'self'","data:"],connectSrc:["'self'"],frameAncestors:["'none'"],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"]}}}));
 app.use(express.json({limit:'64kb'}));app.use(cp());
-app.use('/api',rl({windowMs:60000,limit:600,standardHeaders:true,legacyHeaders:false}));
+app.use('/api',rl({windowMs:60000,limit:150,standardHeaders:true,legacyHeaders:false}));
 app.use('/api',(q,s,n)=>{s.set('Cache-Control','no-store');n()});
 app.use('/api',(q,s,n)=>{if(q.method!=='GET'&&q.get('x-hyt')!=='1')return s.status(403).json({error:'Blocked'});n()});
 const A=(f)=>(q,s,n)=>f(q,s,n).catch(e=>{console.error(e);s.status(500).json({error:'Server error'})});
@@ -16,8 +16,6 @@ const clean=(v,m)=>typeof v==='string'?v.replace(/[\u0000-\u001f<>]/g,'').trim()
 const int=(v,a,b)=>{v=Number(v);return Number.isInteger(v)&&v>=a&&v<=b?v:null};
 const eq=(a,b)=>{const h=x=>crypto.createHash('sha256').update(String(x)).digest();return crypto.timingSafeEqual(h(a),h(b))};
 const sse=new Set(),psse=new Set();const ping=()=>{sse.forEach(r=>r.write('data: 1\n\n'));psse.forEach(r=>r.write('data: 1\n\n'))};
-/* live screen presence: tell admin dashboards when a display opens or closes */
-let pt;const presence=()=>{clearTimeout(pt);pt=setTimeout(()=>sse.forEach(r=>r.admin&&r.write('data: 1\n\n')),500)};
 setInterval(()=>{sse.forEach(r=>r.write(': hb\n\n'));psse.forEach(r=>r.write(': hb\n\n'))},15000);
 const ALPHA='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const mkCode=()=>Array.from({length:8},()=>ALPHA[crypto.randomInt(ALPHA.length)]).join('');
@@ -26,7 +24,7 @@ const mkCode=()=>Array.from({length:8},()=>ALPHA[crypto.randomInt(ALPHA.length)]
 `CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT UNIQUE NOT NULL COLLATE NOCASE,pass TEXT NOT NULL,expires_at INTEGER NOT NULL,suspended INTEGER DEFAULT 0,created_at INTEGER NOT NULL)`,
 `CREATE TABLE IF NOT EXISTS tournaments(id INTEGER PRIMARY KEY AUTOINCREMENT,code TEXT UNIQUE NOT NULL,host_id INTEGER NOT NULL DEFAULT 0,name TEXT NOT NULL,game TEXT,slots INTEGER NOT NULL,starts_at INTEGER,prize TEXT,info TEXT,status TEXT DEFAULT 'open',suspended INTEGER DEFAULT 0,results TEXT DEFAULT '[]',created_at INTEGER NOT NULL)`,
 `CREATE TABLE IF NOT EXISTS teams(id INTEGER PRIMARY KEY AUTOINCREMENT,tournament_id INTEGER NOT NULL,name TEXT NOT NULL,players TEXT NOT NULL,subs TEXT NOT NULL,created_at INTEGER NOT NULL)`,
-`CREATE INDEX IF NOT EXISTS ix_teams_t ON teams(tournament_id)`],'write');for(const c of ["format TEXT DEFAULT 'standard'",'bracket TEXT','scoring TEXT','matches TEXT','live TEXT','sponsor TEXT','display TEXT'])try{await db.execute('ALTER TABLE tournaments ADD COLUMN '+c)}catch{}})().catch(e=>{console.error('DB init failed',e);process.exit(1)});
+`CREATE INDEX IF NOT EXISTS ix_teams_t ON teams(tournament_id)`],'write');for(const c of ["format TEXT DEFAULT 'standard'",'bracket TEXT','scoring TEXT','matches TEXT','live TEXT','sponsor TEXT'])try{await db.execute('ALTER TABLE tournaments ADD COLUMN '+c)}catch{}})().catch(e=>{console.error('DB init failed',e);process.exit(1)});
 
 /* ---------- knockout bracket (TDM tournaments) ---------- */
 const rName=n=>n===2?'Final':n===4?'Semi-finals':n===8?'Quarter-finals':'Round of '+n;
@@ -44,12 +42,12 @@ const num=(v,a,b)=>{v=Number(v);return v===v&&v>=a&&v<=b?Math.round(v*100)/100:n
 const r2=x=>Math.round(x*100)/100;
 const mkId=()=>crypto.randomBytes(4).toString('hex');
 function rankOf(t,teams){const sc=scOf(t),ms=pj(t.matches,[]),tot=teams.map(x=>({team:x.name,played:0,wins:0,kills:0,pp:0,kp:0,total:0}));
-const matches=ms.map(m=>{const rows=[];teams.forEach((x,i)=>{const r=m.results&&m.results[x.id];if(!r||(!r.place&&!r.kills))return;
+const matches=ms.map(m=>{const rows=[];teams.forEach((x,i)=>{const r=m.results&&m.results[x.id];if(!r||(!r.place&&!r.kills)){rows.push({team:x.name,place:0,kills:0,pp:0,kp:0,pts:0});return}
 const pp=r.place>0?(sc.placement[r.place-1]||0):0,kp=r2((r.kills||0)*sc.kill),T=tot[i];
 rows.push({team:x.name,place:r.place||0,kills:r.kills||0,pp,kp,pts:r2(pp+kp)});
 T.played++;T.kills+=r.kills||0;T.pp=r2(T.pp+pp);T.kp=r2(T.kp+kp);T.total=r2(T.total+pp+kp);if(r.place===1)T.wins++});
 rows.sort((a,b)=>b.pts-a.pts||b.kills-a.kills||(a.place||999)-(b.place||999));return{id:m.id,label:m.label,day:m.day,map:m.map,done:!!m.done,rows}});
-return{matches,overall:tot.some(x=>x.played)?tot.slice().sort((a,b)=>b.total-a.total||b.kills-a.kills||b.wins-a.wins):[]}}
+return{matches,overall:tot.some(x=>x.played)?tot.slice().sort((a,b)=>b.total-a.total||String(a.team).localeCompare(String(b.team),undefined,{sensitivity:'base',numeric:true})):[]}}
 
 /* ---------- auth ---------- */
 const cookieOpts={httpOnly:true,sameSite:'strict',secure:PROD,maxAge:12*3600e3,path:'/'};
@@ -75,12 +73,12 @@ if(u.expires_at<Date.now())return s.status(403).json({expired:true,error:'Upgrad
 sign({r:'host',id:u.id});s.json({role:'host',name:u.username})}));
 app.post('/api/logout',(q,s)=>{s.clearCookie('s',cookieOpts);s.json({ok:1})});
 app.get('/api/me',auth,(q,s)=>s.json({role:q.u.role,name:q.u.name||ADMIN_USER}));
-app.get('/api/stream',auth,(q,s)=>{s.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform',Connection:'keep-alive','X-Accel-Buffering':'no'});s.flushHeaders();s.write('retry: 2000\n\n: ok\n\n');s.admin=q.u.role==='admin';sse.add(s);q.on('close',()=>sse.delete(s))});
+app.get('/api/stream',auth,(q,s)=>{s.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform',Connection:'keep-alive','X-Accel-Buffering':'no'});s.flushHeaders();s.write('retry: 2000\n\n: ok\n\n');sse.add(s);q.on('close',()=>sse.delete(s))});
 
 /* ---------- public: code holders can ONLY view open slots + register ---------- */
 const CODE=/^[A-Z0-9]{8}$/;
 /* public live stream: displays get a nudge the instant anything changes, then re-fetch /api/t/:code */
-app.get('/api/t/:code/stream',(q,s)=>{if(!CODE.test(q.params.code.toUpperCase())||psse.size>=1000)return s.status(404).end();s.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform',Connection:'keep-alive','X-Accel-Buffering':'no'});s.flushHeaders();s.write('retry: 2000\n\n: ok\n\n');s.code=q.params.code.toUpperCase();s.host=q.query.who==='host';psse.add(s);presence();q.on('close',()=>{psse.delete(s);presence()})});
+app.get('/api/t/:code/stream',(q,s)=>{if(!CODE.test(q.params.code.toUpperCase())||psse.size>=1000)return s.status(404).end();s.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform',Connection:'keep-alive','X-Accel-Buffering':'no'});s.flushHeaders();s.write('retry: 2000\n\n: ok\n\n');psse.add(s);q.on('close',()=>psse.delete(s))});
 app.get('/api/t/:code',A(async(q,s)=>{const c=q.params.code.toUpperCase();if(!CODE.test(c))return s.status(404).json({error:'Invalid tournament code'});
 const [t]=await Q('SELECT * FROM tournaments WHERE code=? AND suspended=0',[c]);if(!t)return s.status(404).json({error:'Invalid tournament code'});
 const tm=await Q('SELECT id,name FROM teams WHERE tournament_id=? ORDER BY created_at',[t.id]),n=tm.length;
@@ -88,7 +86,7 @@ const host=t.host_id?(await Q('SELECT expires_at,suspended FROM users WHERE id=?
 if(t.host_id&&(!host||host.suspended||host.expires_at<Date.now()))return s.status(404).json({error:'This tournament is unavailable'});
 const B=t.format==='bracket',live=pj(t.live,null),bk=pj(t.bracket,null);
 s.json({name:t.name,sponsor:t.sponsor||null,game:t.game,starts_at:t.starts_at,prize:t.prize,info:t.info,slots:t.slots,taken:n,open:t.status==='open'&&n<t.slots,results:pj(t.results,[]),format:t.format||'standard',status:t.status,
-bracket:bk&&(bk.pub||live)?bk:null,live,display:pj(t.display,null),scoring:B?null:scOf(t),rank:B?null:rankOf(t,tm),slotTeams:(B?!bk:live&&live.view==='slots')?tm.map(x=>x.name):null})}));
+bracket:bk&&(bk.pub||live)?bk:null,live,scoring:B?null:scOf(t),rank:B?null:rankOf(t,tm),slotTeams:(B?!bk:live&&live.view==='slots')?tm.map(x=>x.name):null})}));
 /* shared by public registration and host/admin registration. returns null or [status,message] */
 async function register(t,b){const name=clean(b.team,24),pl=(Array.isArray(b.players)?b.players:[]).map(x=>clean(x,24)),sb=(Array.isArray(b.subs)?b.subs:[]).map(x=>clean(x,24)).filter(Boolean);
 const solo=t.format==='bracket';if(solo){pl.length=0;pl.push(name);sb.length=0}
@@ -110,7 +108,7 @@ const getT=async(q,s)=>{const [t]=await Q('SELECT * FROM tournaments WHERE id=?'
 app.get('/api/manage/tournaments',auth,A(async(q,s)=>{const a=q.u.role==='admin';
 const ts=await Q(`SELECT t.*,u.username owner FROM tournaments t LEFT JOIN users u ON u.id=t.host_id ${a?'':'WHERE t.host_id=?'} ORDER BY t.id DESC`,a?[]:[q.u.id]);
 const teams=await Q('SELECT * FROM teams ORDER BY created_at');
-s.json(ts.map(t=>{const tm=teams.filter(x=>x.tournament_id===t.id),B=t.format==='bracket';return{...t,owner:t.host_id?t.owner:'Admin',results:pj(t.results,[]),format:t.format||'standard',bracket:pj(t.bracket,null),live:pj(t.live,null),display:pj(t.display,null),scoring:scOf(t),matches:pj(t.matches,[]),rank:B?null:rankOf(t,tm),teams:tm.map(x=>({id:x.id,name:x.name,players:JSON.parse(x.players),subs:JSON.parse(x.subs),created_at:x.created_at}))}}))}));
+s.json(ts.map(t=>{const tm=teams.filter(x=>x.tournament_id===t.id),B=t.format==='bracket';return{...t,owner:t.host_id?t.owner:'Admin',results:pj(t.results,[]),format:t.format||'standard',bracket:pj(t.bracket,null),live:pj(t.live,null),scoring:scOf(t),matches:pj(t.matches,[]),rank:B?null:rankOf(t,tm),teams:tm.map(x=>({id:x.id,name:x.name,players:JSON.parse(x.players),subs:JSON.parse(x.subs),created_at:x.created_at}))}}))}));
 app.post('/api/manage/tournaments',auth,A(async(q,s)=>{const b=q.body,name=clean(b.name,60),fmt=/^tdm/i.test(name)?'bracket':'standard',slots=int(b.slots,2,fmt==='bracket'?64:200);
 if(!name||!slots)return s.status(400).json({error:'Enter a name and slots (2-200)'});
 const hid=q.u.role==='admin'?0:q.u.id;
@@ -123,7 +121,6 @@ if(typeof b.sponsor==='string')await Q('UPDATE tournaments SET sponsor=? WHERE i
 if(typeof b.game==='string')await Q('UPDATE tournaments SET game=? WHERE id=?',[clean(b.game,40),t.id]);
 if(typeof b.prize==='string')await Q('UPDATE tournaments SET prize=? WHERE id=?',[clean(b.prize,60),t.id]);
 if(typeof b.suspended==='boolean'&&q.u.role==='admin')await Q('UPDATE tournaments SET suspended=? WHERE id=?',[b.suspended?1:0,t.id]);
-if(b.addSlots!==undefined){const add=int(b.addSlots,1,200),max=t.format==='bracket'?64:200;if(!add||t.slots+add>max)return s.status(400).json({error:t.slots>=max?'Already at the maximum of '+max+' slots':'You can add 1 to '+(max-t.slots)+' more slots'});await Q('UPDATE tournaments SET slots=slots+? WHERE id=? AND slots+?<=?',[add,t.id,add,max])}
 if(Array.isArray(b.results)){const r=b.results.slice(0,200).map(x=>({team:clean(x.team,24),placement:int(x.placement,0,999)||0,kills:int(x.kills,0,999)||0,points:int(x.points,0,99999)||0})).filter(x=>x.team);await Q('UPDATE tournaments SET results=? WHERE id=?',[JSON.stringify(r.sort((a,b)=>(a.placement||999)-(b.placement||999))),t.id])}
 ping();s.json({ok:1})}));
 app.delete('/api/manage/tournaments/:id',auth,A(async(q,s)=>{const t=await getT(q,s);if(!t)return;await db.batch([{sql:'DELETE FROM teams WHERE tournament_id=?',args:[t.id]},{sql:'DELETE FROM tournaments WHERE id=?',args:[t.id]}],'write');ping();s.json({ok:1})}));
@@ -161,7 +158,7 @@ if(r.place||r.kills)m.results[k]={place:r.place||0,kills:r.kills||0};else delete
 await setJ(t,'matches',ms);ping();s.json({ok:1})}));
 app.post('/api/manage/tournaments/:id/matches/:mid/finish',auth,A(async(q,s)=>{const t=await getS(q,s);if(!t)return;const ms=pj(t.matches,[]),i=ms.findIndex(x=>x.id===q.params.mid);
 if(i<0)return s.status(404).json({error:'Match not found'});const done=q.body.done!==false;ms[i].done=done;await setJ(t,'matches',ms);
-const lv=pj(t.live,null);if(done&&lv&&lv.view==='match'&&(lv.match||ms[ms.length-1].id)===ms[i].id){const nx=ms.slice(i+1).find(x=>!x.done)||ms.find(x=>!x.done);await setJ(t,'live',nx?{view:'match',match:nx.id}:{view:'overall'})}
+const lv=pj(t.live,null);if(done&&lv&&lv.view==='match'&&(lv.match||ms[ms.length-1].id)===ms[i].id){const nx=ms.slice(i+1).find(x=>!x.done)||ms.find(x=>!x.done);await setJ(t,'live',nx?{...lv,view:'match',match:nx.id}:{...lv,view:'overall',match:null})}
 ping();s.json({ok:1})}));
 app.delete('/api/manage/tournaments/:id/matches/:mid',auth,A(async(q,s)=>{const t=await getS(q,s);if(!t)return;
 await setJ(t,'matches',pj(t.matches,[]).filter(x=>x.id!==q.params.mid));const l=pj(t.live,null);if(l&&l.match===q.params.mid)await setJ(t,'live',null);ping();s.json({ok:1})}));
@@ -174,15 +171,7 @@ if(!m||!m.a||!m.b||m.a==='BYE'||m.b==='BYE')return s.status(400).json({error:'Ma
 await setJ(t,'live',{r,m:i});ping();return s.json({ok:1})}
 if(!['overall','match','slots'].includes(b.view))return s.status(400).json({error:'Choose a view'});
 let match=null;if(b.view==='match'){match=pj(t.matches,[]).find(x=>x.id===b.match);if(!match)return s.status(400).json({error:'Create and choose a match first'});match=match.id}
-await setJ(t,'live',{view:b.view,match});ping();s.json({ok:1})}));
-
-/* ⚙ display settings: only the tournament's host or the admin can set them; every live display follows */
-const DISP={view:['auto','overall','match','slots'],show:['all','t5','t10','rest'],cols:['auto','1','2'],stats:['auto','pts'],head:['on','off']};
-app.put('/api/t/:code/display',auth,A(async(q,s)=>{const c=q.params.code.toUpperCase();
-const [t]=CODE.test(c)?await Q('SELECT id,host_id FROM tournaments WHERE code=?',[c]):[];
-if(!t||(q.u.role!=='admin'&&t.host_id!==q.u.id))return s.status(404).json({error:'Not found'});
-const d={match:clean(q.body.match,16),at:Date.now()};for(const k in DISP)d[k]=DISP[k].includes(q.body[k])?q.body[k]:DISP[k][0];
-await setJ(t,'display',d);ping();s.json({ok:1,at:d.at})}));
+await setJ(t,'live',{view:b.view,match,limit:int(b.limit,0,100)||0,cols:[1,2].includes(+b.cols)?+b.cols:0});ping();s.json({ok:1})}));
 
 const getB=async(q,s)=>{const t=await getT(q,s);if(!t)return null;if(t.format!=='bracket'){s.status(400).json({error:'Not a bracket tournament'});return null}return t};
 app.post('/api/manage/tournaments/:id/bracket',auth,A(async(q,s)=>{const t=await getB(q,s);if(!t)return;
@@ -239,19 +228,6 @@ if(typeof b.password==='string'&&b.password.length>=6)await Q('UPDATE users SET 
 ping();s.json({ok:1})}));
 app.delete('/api/admin/hosts/:id',auth,adminOnly,A(async(q,s)=>{const id=int(q.params.id,1,1e9);
 await db.batch([{sql:'DELETE FROM teams WHERE tournament_id IN(SELECT id FROM tournaments WHERE host_id=?)',args:[id]},{sql:'DELETE FROM tournaments WHERE host_id=?',args:[id]},{sql:'DELETE FROM users WHERE id=?',args:[id]}],'write');ping();s.json({ok:1})}));
-
-/* ---------- admin control panel: who has a live display open, and remote control of it ---------- */
-app.get('/api/admin/screens',auth,adminOnly,(q,s)=>{const o={};psse.forEach(r=>{const x=o[r.code]||(o[r.code]={total:0,host:0});x.total++;if(r.host)x.host++});s.json(o)});
-app.post('/api/admin/control/:id',auth,adminOnly,A(async(q,s)=>{const t=await getT(q,s);if(!t)return;const b=q.body,B=t.format==='bracket',bad=m=>s.status(400).json({error:m});
-const old=pj(t.display,{}),d={match:old.match||''};for(const k in DISP)d[k]=DISP[k].includes(b[k])?b[k]:DISP[k].includes(old[k])?old[k]:DISP[k][0];
-if(b.screen!==undefined){let live;
-if(B){if(b.screen==='bracket')live={view:'bracket'};
-else if(b.screen==='match'){if(t.status==='open')return bad('Close registration first');const bk=pj(t.bracket,null),r=int(b.r,0,20),i=int(b.m,0,64),m=bk&&bk.rounds[r]&&bk.rounds[r].matches[i];
-if(!m||!m.a||!m.b||m.a==='BYE'||m.b==='BYE')return bad('Match not ready');live={r,m:i}}else return bad('Choose a view')}
-else{if(!['overall','match','slots'].includes(b.screen))return bad('Choose a view');let match=null;
-if(b.screen==='match'){const x=pj(t.matches,[]).find(x=>x.id===b.match);if(!x)return bad('Create and choose a match first');match=x.id}live={view:b.screen,match}}
-await setJ(t,'live',live);d.view='auto';d.match=''}
-d.at=Date.now();await setJ(t,'display',d);ping();s.json({ok:1})}));
 
 app.use('/api',(q,s)=>s.status(404).json({error:'Not found'}));
 app.use(express.static(__dirname+'/public',{maxAge:'1h'}));
