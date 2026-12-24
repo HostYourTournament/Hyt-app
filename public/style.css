@@ -143,3 +143,11 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
 .lv .wc.s3 .bcol{min-width:230px}.lv .wc.s3 .bcol.fin{min-width:290px}.lv .wc.s3 .bt{font-size:17px;padding:13px 14px}
 .lv .wc.s2 .bcol{min-width:290px}.lv .wc.s2 .bcol.fin{min-width:350px}.lv .wc.s2 .bt{font-size:21px;padding:17px 18px}.lv .wc.s2 .bh{font-size:14px}
 .lv .wc.s1 .bcol.fin{min-width:520px}.lv .wc.s1 .bt{font-size:28px;padding:24px 26px}.lv .wc.s1 .bh{font-size:16px;text-align:center}
+
+.lin.wide2{min-width:1200px}
+.lsplit{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.lsplit th{padding:12px 6px!important;letter-spacing:1px!important}
+.lsplit td{padding:12px 6px!important;font-size:19px;font-weight:900}
+.lsplit .lt{overflow-wrap:anywhere}.lsplit .lp{font-size:25px}
+.lsplit table+table .lr{color:#aab2c2!important}
+.lin .lslots{grid-template-columns:1fr 1fr;grid-auto-flow:column}
