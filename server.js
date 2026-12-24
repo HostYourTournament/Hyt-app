@@ -41,13 +41,15 @@ const scOf=t=>{const x=pj(t.scoring,null);return x&&Array.isArray(x.placement)?x
 const num=(v,a,b)=>{v=Number(v);return v===v&&v>=a&&v<=b?Math.round(v*100)/100:null};
 const r2=x=>Math.round(x*100)/100;
 const mkId=()=>crypto.randomBytes(4).toString('hex');
+/* equal points: team names A to Z */
+const az=(a,b)=>a.team.localeCompare(b.team,'en',{sensitivity:'base',numeric:true});
 function rankOf(t,teams){const sc=scOf(t),ms=pj(t.matches,[]),tot=teams.map(x=>({team:x.name,played:0,wins:0,kills:0,pp:0,kp:0,total:0}));
 const matches=ms.map(m=>{const rows=[];teams.forEach((x,i)=>{const r=m.results&&m.results[x.id];if(!r||(!r.place&&!r.kills))return;
 const pp=r.place>0?(sc.placement[r.place-1]||0):0,kp=r2((r.kills||0)*sc.kill),T=tot[i];
 rows.push({team:x.name,place:r.place||0,kills:r.kills||0,pp,kp,pts:r2(pp+kp)});
 T.played++;T.kills+=r.kills||0;T.pp=r2(T.pp+pp);T.kp=r2(T.kp+kp);T.total=r2(T.total+pp+kp);if(r.place===1)T.wins++});
-rows.sort((a,b)=>b.pts-a.pts||b.kills-a.kills||(a.place||999)-(b.place||999));return{id:m.id,label:m.label,day:m.day,map:m.map,done:!!m.done,rows}});
-return{matches,overall:tot.some(x=>x.played)?tot.slice().sort((a,b)=>b.total-a.total||b.kills-a.kills||b.wins-a.wins):[]}}
+rows.sort((a,b)=>b.pts-a.pts||az(a,b));return{id:m.id,label:m.label,day:m.day,map:m.map,done:!!m.done,rows}});
+return{matches,overall:tot.some(x=>x.played)?tot.slice().sort((a,b)=>b.total-a.total||az(a,b)):[]}}
 
 /* ---------- auth ---------- */
 const cookieOpts={httpOnly:true,sameSite:'strict',secure:PROD,maxAge:12*3600e3,path:'/'};
