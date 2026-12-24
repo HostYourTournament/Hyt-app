@@ -143,6 +143,3 @@ table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;colo
 .lv .wc.s3 .bcol{min-width:230px}.lv .wc.s3 .bcol.fin{min-width:290px}.lv .wc.s3 .bt{font-size:17px;padding:13px 14px}
 .lv .wc.s2 .bcol{min-width:290px}.lv .wc.s2 .bcol.fin{min-width:350px}.lv .wc.s2 .bt{font-size:21px;padding:17px 18px}.lv .wc.s2 .bh{font-size:14px}
 .lv .wc.s1 .bcol.fin{min-width:520px}.lv .wc.s1 .bt{font-size:28px;padding:24px 26px}.lv .wc.s1 .bh{font-size:16px;text-align:center}
-
-/* two-column leaderboard + larger, readable text */
-.l2{display:grid;grid-template-columns:1fr 1fr;gap:18px}.l2 table{min-width:0}.lbox td{font-size:16px}.l2 td{font-size:20px;padding:12px 10px}.l2 th{font-size:12px;padding:12px 10px}.l2 .lt{word-break:break-word}@media(max-width:560px){.l2{gap:8px}.l2 td{font-size:13px;padding:9px 5px}.l2 th{font-size:9px;letter-spacing:1px;padding:9px 5px}}
