@@ -78,7 +78,7 @@ app.get('/api/stream',auth,(q,s)=>{s.set({'Content-Type':'text/event-stream','Ca
 /* ---------- public: code holders can ONLY view open slots + register ---------- */
 const CODE=/^[A-Z0-9]{8}$/;
 /* public live stream: displays get a nudge the instant anything changes, then re-fetch /api/t/:code */
-app.get('/api/t/:code/stream',(q,s)=>{if(!CODE.test(q.params.code.toUpperCase())||psse.size>=1000)return s.status(404).end();s.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform',Connection:'keep-alive','X-Accel-Buffering':'no'});s.flushHeaders();s.write('retry: 2000\n\n: ok\n\n');psse.add(s);q.on('close',()=>psse.delete(s))});
+app.get('/api/t/:code/stream',(q,s)=>{if(!CODE.test(q.params.code.toUpperCase())||psse.size>=1000)return s.status(404).end();s.set({'Content-Type':'text/event-stream','Cache-Control':'no-cache, no-transform',Connection:'keep-alive','X-Accel-Buffering':'no'});s.flushHeaders();s.write('retry: 2000\n\n: ok\n\n');if(q.query.d==='1')s.watch=q.params.code.toUpperCase();psse.add(s);const tell=()=>s.watch&&sse.forEach(r=>r.write('data: 1\n\n'));tell();q.on('close',()=>{psse.delete(s);tell()})});
 app.get('/api/t/:code',A(async(q,s)=>{const c=q.params.code.toUpperCase();if(!CODE.test(c))return s.status(404).json({error:'Invalid tournament code'});
 const [t]=await Q('SELECT * FROM tournaments WHERE code=? AND suspended=0',[c]);if(!t)return s.status(404).json({error:'Invalid tournament code'});
 const tm=await Q('SELECT id,name FROM teams WHERE tournament_id=? ORDER BY created_at',[t.id]),n=tm.length;
@@ -108,13 +108,15 @@ const getT=async(q,s)=>{const [t]=await Q('SELECT * FROM tournaments WHERE id=?'
 app.get('/api/manage/tournaments',auth,A(async(q,s)=>{const a=q.u.role==='admin';
 const ts=await Q(`SELECT t.*,u.username owner FROM tournaments t LEFT JOIN users u ON u.id=t.host_id ${a?'':'WHERE t.host_id=?'} ORDER BY t.id DESC`,a?[]:[q.u.id]);
 const teams=await Q('SELECT * FROM teams ORDER BY created_at');
-s.json(ts.map(t=>{const tm=teams.filter(x=>x.tournament_id===t.id),B=t.format==='bracket';return{...t,owner:t.host_id?t.owner:'Admin',results:pj(t.results,[]),format:t.format||'standard',bracket:pj(t.bracket,null),live:pj(t.live,null),scoring:scOf(t),matches:pj(t.matches,[]),rank:B?null:rankOf(t,tm),teams:tm.map(x=>({id:x.id,name:x.name,players:JSON.parse(x.players),subs:JSON.parse(x.subs),created_at:x.created_at}))}}))}));
+const seen={};psse.forEach(r=>r.watch&&(seen[r.watch]=(seen[r.watch]||0)+1));
+s.json(ts.map(t=>{const tm=teams.filter(x=>x.tournament_id===t.id),B=t.format==='bracket';return{...t,viewers:seen[t.code]||0,owner:t.host_id?t.owner:'Admin',results:pj(t.results,[]),format:t.format||'standard',bracket:pj(t.bracket,null),live:pj(t.live,null),scoring:scOf(t),matches:pj(t.matches,[]),rank:B?null:rankOf(t,tm),teams:tm.map(x=>({id:x.id,name:x.name,players:JSON.parse(x.players),subs:JSON.parse(x.subs),created_at:x.created_at}))}}))}));
 app.post('/api/manage/tournaments',auth,A(async(q,s)=>{const b=q.body,name=clean(b.name,60),fmt=/^tdm/i.test(name)?'bracket':'standard',slots=int(b.slots,2,fmt==='bracket'?64:200);
 if(!name||!slots)return s.status(400).json({error:'Enter a name and slots (2-200)'});
 const hid=q.u.role==='admin'?0:q.u.id;
 for(let i=0;i<8;i++){try{await Q('INSERT INTO tournaments(code,host_id,name,game,slots,starts_at,prize,info,created_at,format,sponsor) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[mkCode(),hid,name,clean(b.game,40),slots,Number(b.starts_at)||null,clean(b.prize,60),clean(b.info,800),Date.now(),fmt,clean(b.sponsor,60)||null]);ping();return s.json({ok:1})}catch(e){if(!/UNIQUE/i.test(String(e)))throw e}}
 s.status(500).json({error:'Could not generate code'})}));
 app.patch('/api/manage/tournaments/:id',auth,A(async(q,s)=>{const t=await getT(q,s);if(!t)return;const b=q.body;
+if(b.addSlots!==undefined){const B=t.format==='bracket',max=B?64:200,add=int(b.addSlots,1,max);if(!add||t.slots+add>max)return s.status(400).json({error:'Total slots cannot be more than '+max});if(B&&t.bracket)return s.status(400).json({error:'The bracket is already drawn, so slots cannot be added'});await Q('UPDATE tournaments SET slots=slots+? WHERE id=?',[add,t.id])}
 if(b.status==='open'||b.status==='closed')await Q('UPDATE tournaments SET status=? WHERE id=?',[b.status,t.id]);
 if(typeof b.name==='string'){const n=clean(b.name,60);if(!n)return s.status(400).json({error:'Tournament name cannot be empty'});await Q('UPDATE tournaments SET name=? WHERE id=?',[n,t.id])}
 if(typeof b.sponsor==='string')await Q('UPDATE tournaments SET sponsor=? WHERE id=?',[clean(b.sponsor,60)||null,t.id]);
